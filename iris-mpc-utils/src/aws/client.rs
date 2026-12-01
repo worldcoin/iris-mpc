@@ -6,7 +6,6 @@ use aws_sdk_s3::{
     primitives::{ByteStream, SdkBody},
     Client as S3Client,
 };
-use aws_sdk_secretsmanager::Client as SecretsManagerClient;
 use aws_sdk_sns::Client as SNSClient;
 use aws_sdk_sqs::Client as SQSClient;
 use futures::stream::Stream;
@@ -33,10 +32,6 @@ pub struct AwsClient {
 
     /// Client for Amazon Simple Storage Service.
     s3: S3Client,
-
-    /// Client for AWS Secrets Manager.
-    #[allow(dead_code)]
-    secrets_manager: SecretsManagerClient,
 
     /// Client for Amazon Simple Notification Service.
     sns: SNSClient,
@@ -72,7 +67,6 @@ impl AwsClient {
             config: config.to_owned(),
             public_keyset: None,
             s3: S3Client::from(&config),
-            secrets_manager: SecretsManagerClient::from(&config),
             sqs: SQSClient::from(&config),
             sns: SNSClient::from(&config),
         }
@@ -500,7 +494,6 @@ mod tests {
     impl AwsClient {
         fn assert_instance(&self) {
             assert!(self.s3.config().region().is_some());
-            assert!(self.secrets_manager.config().region().is_some());
             assert!(self.sns.config().region().is_some());
             assert!(self.sqs.config().region().is_some());
         }

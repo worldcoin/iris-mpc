@@ -491,12 +491,6 @@ impl InMemoryStore for FanoutLoader {
     fn current_db_sizes(&self) -> impl std::fmt::Debug {
         self.db_size
     }
-
-    fn fake_db(&mut self, _size: usize) {
-        unreachable!(
-            "FanoutLoader is only used for LoadFromDb; load_iris_db never invokes fake_db"
-        );
-    }
 }
 
 #[cfg(test)]
