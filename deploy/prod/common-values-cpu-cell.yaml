@@ -1,4 +1,4 @@
-replicaCount: 0
+replicaCount: 1
 image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:v0.32.15@sha256:a1d7fd842986e2cf716eecdd3bb054b8453762bc7a14fa8dc0a673cca9828b70"
 
 strategy:
@@ -17,6 +17,8 @@ service:
 
 env:
   SMPC__STARTUP_MODE: "candidate"
+  SMPC__SHARES_BUCKET_NAME: "wf-ampc-prod-sns-requests"
+  SMPC__SHARES_BUCKET_REGION: "eu-central-1"
   SMPC__CPU_CELL__DEPLOYMENT_ID: "1741902f-3754-44aa-8c32-178ca12852a6"
   SMPC__CPU_CELL__HANDOFF__SOURCE_DEPLOYMENT_ID: "de95c87e-5c44-4f0d-8e59-91f546c4985f"
   SMPC__CPU_CELL__HANDOFF__SOURCE_STATUS_URLS: '["http://pod-a.0.prod.hnsw.worldcoin.org:3000/handoff-status","http://pod-a.1.prod.hnsw.worldcoin.org:3000/handoff-status","http://pod-a.2.prod.hnsw.worldcoin.org:3000/handoff-status"]'
