@@ -8,7 +8,7 @@ replicaCount: 1
 env:
   RUST_LOG: "info"
   SMPC__ENVIRONMENT: "prod"
-  SMPC__SNS_BUFFER_BUCKET_NAME: "wf-hnsw-prod-sns-buffer"
+  SMPC__SNS_BUFFER_BUCKET_NAME: "wf-ampc-prod-sns-buffer"
   SMPC__DB_URL:
     valueFrom:
       secretKeyRef:
@@ -21,8 +21,7 @@ env:
       secretKeyRef:
         key: SNS_RESULTS_ARN
         name: iris-ampc-messaging
-  SMPC__AWS__REGION: "eu-north-1"
-  SMPC__RESULTS_TOPIC_REGION: "eu-central-1"
+  SMPC__AWS__REGION: "eu-central-1"
   SMPC__SERVER_COORDINATION__HEARTBEAT_INITIAL_RETRIES: "5"
   SMPC__SERVER_COORDINATION__HTTP_QUERY_RETRY_DELAY_MS: "5000"
   SMPC__SERVER_COORDINATION__HEARTBEAT_INTERVAL_SECS: "3"
