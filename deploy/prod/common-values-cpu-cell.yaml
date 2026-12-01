@@ -1,4 +1,4 @@
-replicaCount: 0
+replicaCount: 1
 image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:v0.32.15@sha256:a1d7fd842986e2cf716eecdd3bb054b8453762bc7a14fa8dc0a673cca9828b70"
 
 strategy:
