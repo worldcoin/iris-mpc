@@ -59,3 +59,39 @@ Common-app 2.7.4 sets the Deployment progress deadline to ten minutes. A slow
 preload can therefore show `ProgressDeadlineExceeded` before the startup probe
 budget expires. The controller continues the rollout when the pod becomes
 available. Inspect scheduling, DNS init and candidate status to locate a stall.
+
+## Stage handoff to the renamed Deployment
+
+During the rename, the candidate runs in the separate `iris-ampc/iris-ampc-b`
+Deployment. The Deployment name stays fixed while logical slots continue to
+alternate. Keep the existing A/B DNS endpoints for this handoff so the serving
+cohort and the candidate agree on their peer lists.
+
+1. Merge the dedicated `values-iris-ampc-b.yaml` files in this repo before
+   merging the companion `cluster-apps` change that references them. Confirm
+   Argo CD has synced the candidate templates at zero replicas on all three
+   stage clusters.
+2. Before the cutover, check all three live source pods against the candidate
+   values. Confirm the serving slot and source deployment UUID, that the
+   destination slot is free, that the destination UUID is fresh and shared
+   across the three parties, and that there is capacity for both cohorts.
+   Check the destination ServiceAccount and Pod Identity association for
+   each party, peer DNS and TLS, and Datadog coverage for both deployments.
+   Re-render the candidate if the running source has changed.
+3. In the coordinated stage window, set the `iris-ampc-b` replica override to
+   one for all three parties in a single `cluster-apps` change. With
+   `apps-bootstrap` auto-sync on, merging this change starts the handoff.
+   Watch preload, source drain, peer agreement, and `serving=true` on all
+   three candidates. The anonymous statistics server and scheduled jobs
+   have their own switch after the matching handoff.
+4. Once all three candidates are serving, explicitly scale the source
+   `ampc-hnsw-b` Deployments to zero in Git and verify that the source pods
+   terminate. The Deployment controller only manages replicas of its own
+   Deployment. Verify fresh and duplicate signup, reauth, and monitoring
+   after the switch, and record the time to serving and source termination.
+
+Before rolling back, check the durable handoff state on all three parties.
+If the full source cohort is still serving and no party has sealed, scale
+the candidates back to zero and check the handoff state again. If any party
+has sealed or the state is uncertain, follow the
+[CPU-cell recovery procedure](cpu-cell-ownership.md#interrupted-handoff).
