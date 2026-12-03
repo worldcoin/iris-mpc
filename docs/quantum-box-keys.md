@@ -6,21 +6,21 @@
 
 Each party operator and Infrastructure agree on the Secrets Manager region, account, KMS key, and identities for their environment. Use the existing party deployment boundary. Staging uses `eu-central-1`; confirm the Frankfurt secret and IAM/KMS access with [POP-4581](https://linear.app/worldcoin/issue/POP-4581) and [INFRA-8007](https://linear.app/worldcoin/issue/INFRA-8007) before provisioning. Each party's runtime role needs read access to its own retained generations. Keep provisioning write access with the party operator role. The registry publisher needs only public entries.
 
-For each new positive integer generation, pre-create an empty, KMS-encrypted secret named `{stage|prod}/iris-mpc/quantum-box-seed-{party-id}-{generation}` in the party's account. Use a generation number agreed by all three operators and allocate a fresh number for each rotation. The secret's `SecretBinary` is a 32-byte seed. Its immutable `VersionId` is `iris-mpc-quantum-box-seed-v1-0000` for every generation secret. Read by exact ARN and version ID. Preserve both across deployments. Leave automatic rotation disabled on these generation secrets.
+For each new positive integer generation, pre-create an empty, KMS-encrypted secret named `{stage|prod}/iris-mpc/quantum-box-seed-{party-id}-{generation}` in the party's account. Use a generation number agreed by all three operators and allocate a fresh number for each rotation. The secret's `SecretBinary` is a 32-byte seed. Its immutable `VersionId` is `ampc-quantum-box-seed-v1-00000000` for every generation secret. Read by exact ARN and version ID. Preserve both across deployments. Leave automatic rotation disabled on these generation secrets.
 
-Run from the party's authorized environment with the ARN Infrastructure provided. Here `party_entry` names the public JSON file to hand off.
+Use a released `ghcr.io/worldcoin/ampc-key-manager` image that includes Quantum Box provisioning. Run from the party's authorized environment with the ARN Infrastructure provided. Confirm staging ARNs specify `eu-central-1`. Here `party_entry` names the public JSON file to hand off.
 
 ```sh
-key-manager --env "$environment" --node-id "$party_id" quantum-box \
+key-manager --env "$environment" --app-name iris-mpc --node-id "$party_id" quantum-box \
   --generation "$generation" --secret-arn "$secret_arn" provision > "$party_entry"
 ```
 
-Provisioning draws fresh seed bytes from the OS for an empty generation. It emits the public entry derived from the stored version. A retry of the same generation reads that version. If a concurrent write wins or a request times out, rerun with the same ARN and generation. Check the command's exit status before handing off the file. Keep seed values inside the party boundary and exchange only the JSON entry.
+Provisioning draws fresh seed bytes from the OS for an empty generation. It emits the public key, checksum and key ID derived from the stored version. The registry publisher adds the Iris party slug during assembly. A retry of the same generation reads that version. If a concurrent write wins or a request times out, rerun with the same ARN and generation. Check the command's exit status before handing off the file. Keep seed values inside the party boundary and exchange only the JSON entry.
 
 From the party boundary, compare the stored seed's derived key ID with the candidate registry's entry before sign-off. Copy the expected key ID from the candidate under review.
 
 ```sh
-key-manager --env "$environment" --node-id "$party_id" quantum-box \
+key-manager --env "$environment" --app-name iris-mpc --node-id "$party_id" quantum-box \
   --generation "$generation" --secret-arn "$secret_arn" verify --key-id "$key_id"
 ```
 
@@ -54,7 +54,11 @@ jq --arg environment "$environment" --argjson generation "$generation" \
   | .iris.quantum_box = ({
       version: 1,
       environment: $environment,
-      current: {generation: $generation, parties: [$party0[0], $party1[0], $party2[0]]}
+      current: {generation: $generation, parties: [
+        ($party0[0] + {slu: "fau"}),
+        ($party1[0] + {slu: "berkeley-university"}),
+        ($party2[0] + {slu: "kaist-university"})
+      ]}
     } + (if $outgoing then {previous: $outgoing} else {} end))
 ' "$registry" > candidate.json
 python3 scripts/check-key-checksums.py candidate.json --environment "$environment" \
