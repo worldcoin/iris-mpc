@@ -70,11 +70,11 @@ jobs:
       - name: Verify every public key location
         if: steps.changes.outputs.production == 'true'
         # Own-repository main URLs use files in the checkout, including PR changes.
-        run: python3 scripts/check-key-checksums.py keys.json --repository "$GITHUB_REPOSITORY" --repo-root "$GITHUB_WORKSPACE"
+        run: python3 scripts/check-key-checksums.py keys.json --other-registry keys-staging.json --repository "$GITHUB_REPOSITORY" --repo-root "$GITHUB_WORKSPACE"
 
       - name: Verify every staging public key location
         if: steps.changes.outputs.staging == 'true'
-        run: python3 scripts/check-key-checksums.py keys-staging.json --repository "$GITHUB_REPOSITORY" --repo-root "$GITHUB_WORKSPACE"
+        run: python3 scripts/check-key-checksums.py keys-staging.json --other-registry keys.json --repository "$GITHUB_REPOSITORY" --repo-root "$GITHUB_WORKSPACE"
 
       - name: No registry changes
         if: steps.changes.outputs.production == 'false' && steps.changes.outputs.staging == 'false'

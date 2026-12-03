@@ -447,5 +447,92 @@ class CheckKeyChecksumsTests(unittest.TestCase):
                 download.assert_not_called()
 
 
+class QuantumBoxRegistryTests(unittest.TestCase):
+    @staticmethod
+    def key_set(environment, generation, offset=0):
+        parties = []
+        for party_id, slug in enumerate(PARTY_SLUGS):
+            raw = bytes([offset + party_id + 1]) * 1216
+            key_b64 = base64.b64encode(raw)
+            context = f"iris-mpc/quantum-box/v1/{environment}/{party_id}/{generation}\0".encode("ascii")
+            parties.append({
+                "slu": slug,
+                "key_id": hashlib.sha256(context + raw).hexdigest(),
+                "key_b64": key_b64.decode("ascii"),
+                "chk": f"sha256:{hashlib.sha256(key_b64).hexdigest()}",
+            })
+        return {"generation": generation, "parties": parties}
+
+    def registry(self, environment="stage"):
+        registry = CheckKeyChecksumsTests().registry()
+        registry["iris"]["quantum_box"] = {
+            "environment": environment,
+            "version": 1,
+            "current": self.key_set(environment, 1),
+        }
+        return registry
+
+    def test_complete_sets_and_rollback_preserve_legacy_entries(self):
+        registry = self.registry()
+        section = registry["iris"]["quantum_box"]
+        legacy = validator.parse_registry(registry)
+        self.assertEqual(len(validator.quantum_box_public_keys(registry, "stage")), 3)
+        section["previous"] = section["current"]
+        section["current"] = self.key_set("stage", 2, offset=3)
+        self.assertEqual(len(validator.quantum_box_public_keys(registry, "stage")), 6)
+        section["current"], section["previous"] = section["previous"], section["current"]
+        self.assertEqual(len(validator.quantum_box_public_keys(registry, "stage")), 6)
+        self.assertEqual(validator.parse_registry(registry), legacy)
+        result, download = CheckKeyChecksumsTests().verify(registry, [KEY], environment="stage")
+        self.assertEqual(result, 0)
+        self.assertEqual(download.call_count, 3)
+
+    def test_rejects_wrong_environment_and_reuse_across_environments(self):
+        stage = self.registry()
+        prod = self.registry("prod")
+        with self.assertRaisesRegex(ValueError, "environment must match"):
+            validator.verify_registry(stage, environment="prod")
+        with patch.object(validator, "urlopen") as download:
+            with self.assertRaisesRegex(ValueError, "distinct across stage and prod"):
+                validator.verify_registry(stage, environment="stage", other_registry=prod)
+            download.assert_not_called()
+
+    def test_rejects_partial_out_of_order_and_mixed_generation_sets(self):
+        for failure, mutate in (
+            ("exactly three", lambda parties: parties.pop()),
+            ("slu must be", lambda parties: parties.reverse()),
+            ("slu must be", lambda parties: parties.__setitem__(1, parties[0])),
+            ("key_id must be unique", lambda parties: parties[1].update(key_id=parties[0]["key_id"])),
+            ("key_id must be unique", lambda parties: parties.__setitem__(1, self.key_set("stage", 2)["parties"][1])),
+            ("checksum mismatch", lambda parties: parties[0].update(chk="sha256:" + "0" * 64)),
+            ("key_b64", lambda parties: parties[0].update(key_b64=parties[0]["key_b64"].rstrip("="))),
+            ("exactly 1216 bytes", lambda parties: parties[0].update(key_b64=KEY.decode("ascii"))),
+            ("must contain slu", lambda parties: parties[0].update(seed="unexpected field")),
+        ):
+            with self.subTest(failure=failure), patch.object(validator, "urlopen") as download:
+                registry = self.registry()
+                mutate(registry["iris"]["quantum_box"]["current"]["parties"])
+                with self.assertRaisesRegex(ValueError, failure):
+                    validator.verify_registry(registry, environment="stage")
+                download.assert_not_called()
+
+    def test_rejects_repeated_generation_and_public_key_reuse(self):
+        registry = self.registry()
+        section = registry["iris"]["quantum_box"]
+        section["previous"] = self.key_set("stage", 1, offset=3)
+        with self.assertRaisesRegex(ValueError, "distinct positive u32"):
+            validator.verify_registry(registry, environment="stage")
+        section["previous"] = self.key_set("stage", 2)
+        with self.assertRaisesRegex(ValueError, "reuses a public key"):
+            validator.verify_registry(registry, environment="stage")
+
+    def test_rejects_duplicate_json_fields(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "keys.json"
+            path.write_text('{"iris": {"quantum_box": {}, "quantum_box": null}}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Duplicate JSON field: quantum_box"):
+                validator.load_registry(path)
+
+
 if __name__ == "__main__":
     unittest.main()
