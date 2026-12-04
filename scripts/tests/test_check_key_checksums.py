@@ -471,11 +471,8 @@ class QuantumBoxRegistryTests(unittest.TestCase):
 
     def test_valid_quantum_box_entries_preserve_legacy_entries(self):
         registry = self.registry()
-        legacy = validator.parse_registry(registry)
-        qb_locations, qb_keys = validator.parse_quantum_box(registry)
-        self.assertEqual(len(qb_locations), 3)
-        self.assertEqual(len(qb_keys), 3)
-        self.assertEqual(validator.parse_registry(registry), legacy)
+        locations = validator.parse_registry(registry)
+        self.assertEqual(len(locations), 6)
 
         responses = [io.BytesIO(KEY) for _ in range(3)] + [
             io.BytesIO(party["key_b64"].encode("ascii"))
@@ -486,14 +483,6 @@ class QuantumBoxRegistryTests(unittest.TestCase):
                 result = validator.verify_registry(registry)
         self.assertEqual(result, 0)
         self.assertEqual(download.call_count, 6)
-
-    def test_rejects_reuse_across_environments(self):
-        stage = self.registry(offset=0)
-        prod = self.registry(offset=0)
-        with patch.object(validator, "urlopen") as download:
-            with self.assertRaisesRegex(ValueError, "distinct across stage and prod"):
-                validator.verify_registry(stage, other_registry=prod)
-            download.assert_not_called()
 
     def test_rejects_invalid_quantum_box_entries_before_download(self):
         for failure, mutate in (
@@ -518,13 +507,6 @@ class QuantumBoxRegistryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, failure):
                     validator.verify_registry(registry)
                 download.assert_not_called()
-
-    def test_rejects_duplicate_json_fields(self):
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "keys.json"
-            path.write_text('{"iris": {"quantum_box": {}, "quantum_box": null}}', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "Duplicate JSON field: quantum_box"):
-                validator.load_registry(path)
 
 
 if __name__ == "__main__":

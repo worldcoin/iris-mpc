@@ -9,7 +9,7 @@ Quantum Box keys follow the same Secrets Manager + S3 model as legacy `ecdh-priv
 - **Secrets Manager secret (`eu-central-1`):** `{env}/iris-mpc/quantum-box-private-key-{party_id}` stores the base64-encoded 32-byte X-Wing seed as `SecretString`. AWS Secrets Manager manages `AWSCURRENT` and `AWSPREVIOUS` version stages for rotation.
 - **S3 public key object:** `quantum-box-public-key-{party_id}` in the environment's public keys bucket (served alongside `public-key-{party_id}` via the existing PKI endpoint).
 
-Run `key-manager` from a temporary pod in the party's AMPC namespace (using the existing `ampc-hnsw` ServiceAccount / Pod Identity role). On initial setup, run `rotate` **twice** so both `AWSCURRENT` and `AWSPREVIOUS` are populated:
+Run the shared [`key-manager`](https://github.com/worldcoin/ampc-common/tree/main/key-manager) from `worldcoin/ampc-common` (`ghcr.io/worldcoin/ampc-key-manager`) in a temporary pod in the party's AMPC namespace (using the existing `ampc-hnsw` ServiceAccount / Pod Identity role). On initial setup, run `rotate` **twice** so both `AWSCURRENT` and `AWSPREVIOUS` are populated:
 
 ```sh
 key-manager \
@@ -48,11 +48,11 @@ key-manager \
 | `key_b64` | Canonical padded standard base64 encoding of exactly 1216 raw X-Wing public-key bytes. |
 | `chk` | `sha256:` (or `sha512:`) followed by the lowercase hex digest of the ASCII `key_b64` text. |
 
-Validate both registries together before merging:
+Validate the registries before merging:
 
 ```sh
-python3 scripts/check-key-checksums.py keys-staging.json --other-registry keys.json --repository worldcoin/iris-mpc --repo-root .
-python3 scripts/check-key-checksums.py keys.json --other-registry keys-staging.json --repository worldcoin/iris-mpc --repo-root .
+python3 scripts/check-key-checksums.py keys-staging.json --repository worldcoin/iris-mpc --repo-root .
+python3 scripts/check-key-checksums.py keys.json --repository worldcoin/iris-mpc --repo-root .
 ```
 
-CI verifies that every `pub` URL matches `key_b64` and `chk`, every Quantum Box key decodes to 1216 bytes, no key is duplicated across parties, and no Quantum Box key is reused between `stage` and `prod`.
+CI verifies that every `pub` URL matches `key_b64` and `chk`, every Quantum Box key decodes to 1216 bytes, and no key is duplicated across parties.
