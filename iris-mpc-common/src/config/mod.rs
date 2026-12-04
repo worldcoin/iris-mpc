@@ -162,8 +162,15 @@ pub struct Config {
     #[serde(default)]
     pub shares_bucket_region: Option<String>,
 
+    /// Enables dual-scheme share decryption with post-quantum Quantum Box (X-Wing) keys
+    /// in addition to legacy Curve25519 sealed-box (ECDH) keys.
+    /// When enabled, every party must have its Quantum Box private key secret provisioned
+    /// and all parties must agree on this flag during startup sync.
+    #[serde(default)]
+    pub quantum_box_decryption_enabled: bool,
+
     /// Region of the Quantum Box private key secret in Secrets Manager.
-    /// Defaults to the shared AWS region.
+    /// Defaults to the shared AWS region. Only used when `quantum_box_decryption_enabled` is true.
     #[serde(default)]
     pub quantum_box_private_key_region: Option<String>,
 
@@ -890,6 +897,8 @@ pub struct CommonConfig {
     sqs_long_poll_wait_time: usize,
     batch_sync_polling_timeout_secs: u64,
     db_backed_ingest: bool,
+    #[serde(default)]
+    quantum_box_decryption_enabled: bool,
 }
 
 impl CommonConfig {
@@ -926,6 +935,7 @@ impl From<Config> for CommonConfig {
             public_key_base_url,
             shares_bucket_name,
             shares_bucket_region: _, // shares transport settings are local to each server
+            quantum_box_decryption_enabled,
             quantum_box_private_key_region: _, // secrets region settings are local to each server
             clear_db_before_init,
             init_db_size,
@@ -1066,6 +1076,7 @@ impl From<Config> for CommonConfig {
             sqs_long_poll_wait_time,
             batch_sync_polling_timeout_secs,
             db_backed_ingest,
+            quantum_box_decryption_enabled,
         }
     }
 }
@@ -1163,5 +1174,16 @@ mod tests {
         // The ingest tuning knobs (db_ingest_sqs_wait_secs, backoff params)
         // deliberately live only on Config, not CommonConfig: they may skew
         // across parties during rolling deploys without splitting the fleet.
+    }
+
+    #[test]
+    fn quantum_box_decryption_enabled_is_part_of_common_config_equality() {
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert!(!config.quantum_box_decryption_enabled);
+
+        let base = CommonConfig::from(config.clone());
+        let mut enabled = config;
+        enabled.quantum_box_decryption_enabled = true;
+        assert_ne!(base, CommonConfig::from(enabled));
     }
 }

@@ -84,10 +84,10 @@ tokio-util = "0.7.15"
 toml = { version = "0.8.23", features = ["preserve_order"] }
 uuid = { version = "1", features = ["v4"] }
 iris-mpc-cpu = { path = "./iris-mpc-cpu" }
-ampc-anon-stats = { git = "https://github.com/worldcoin/ampc-common.git", rev = "17593d9acf79f9b9fb8bd485d6e4a053814645e0" }
-ampc-actor-utils = { git = "https://github.com/worldcoin/ampc-common.git", rev = "17593d9acf79f9b9fb8bd485d6e4a053814645e0" }
-ampc-secret-sharing = { git = "https://github.com/worldcoin/ampc-common.git", rev = "17593d9acf79f9b9fb8bd485d6e4a053814645e0" }
-ampc-server-utils = { git = "https://github.com/worldcoin/ampc-common.git", rev = "17593d9acf79f9b9fb8bd485d6e4a053814645e0" }
+ampc-anon-stats = { git = "https://github.com/worldcoin/ampc-common.git", rev = "3393f2616afa2044057ba62ccc098ed28e7cd39a" }
+ampc-actor-utils = { git = "https://github.com/worldcoin/ampc-common.git", rev = "3393f2616afa2044057ba62ccc098ed28e7cd39a" }
+ampc-secret-sharing = { git = "https://github.com/worldcoin/ampc-common.git", rev = "3393f2616afa2044057ba62ccc098ed28e7cd39a" }
+ampc-server-utils = { git = "https://github.com/worldcoin/ampc-common.git", rev = "3393f2616afa2044057ba62ccc098ed28e7cd39a" }
 
 # Abort on panics rather than unwinding.
 # This improves performance and makes panic propagation more reliable.
