@@ -85,6 +85,8 @@ python3 scripts/check-key-checksums.py keys.json --repository worldcoin/iris-mpc
 python3 scripts/check-key-checksums.py keys-staging.json --repository worldcoin/iris-mpc --repo-root .
 ```
 
+See the [Quantum Box key runbook](docs/quantum-box-keys.md) for Quantum Box key rotation, validation, and registry updates.
+
 ## CPU Implementation
 
 CPU linear scan is the maintained matching service. See [GPU retirement](docs/gpu-retirement.md) for the removal scope and retained compatibility contracts.
