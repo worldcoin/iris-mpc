@@ -1,16 +1,17 @@
 # Warm CPU cell releases in stage
 
-Each party uses its existing `ampc-hnsw-b` Kubernetes Deployment for warm
-releases. Its name and selector stay fixed. A and B identify **logical slots**:
+Each party uses the `iris-ampc-b` Deployment in namespace `iris-ampc` for
+warm releases. Its name and selector stay fixed. A and B identify **logical slots**:
 successive pod revisions alternate between the two fixed peer DNS names. The
-legacy `ampc-hnsw` and separate `ampc-hnsw-a` Deployments stay at zero.
+retired `ampc-hnsw`, `ampc-hnsw-a`, and `ampc-hnsw-b` Deployments in the
+old namespace stay at zero.
 
 ## Prepare one release PR
 
 1. Confirm the previous rollout finished on all three parties and its old pods
    have terminated. Check the current logical slot and deployment UUID in the
    live pod template. The next slot must be free.
-2. Update the three stage `values-ampc-hnsw-b.yaml` files together. Pin the
+2. Update the three stage `values-iris-ampc-b.yaml` files together. Pin the
    image, flip `PEERS__SLOT` and the DNS init container's `CELL_SLOT`, and use
    that slot for coordination hostnames and metrics names. Keep the fixed A/B
    peer lists. Set the source status URLs (port 3000) and source deployment UUID
@@ -29,9 +30,11 @@ To render party 0 with the same values order as Argo:
 party=0
 base=deploy/stage
 p="$base/ampc-hnsw-$party-stage"
-helm template ampc-hnsw-b "$COMMON_APP_CHART" --namespace ampc-hnsw \
+helm template iris-ampc-b "$COMMON_APP_CHART" --namespace iris-ampc --skip-tests \
+  --set replicaCount=1,serviceAccount.create=true,serviceAccount.name=iris-ampc \
+  --set-string "environment=stage,cluster_name=ampc-hnsw-$party-stage,aws_region=eu-central-1" \
   -f "$base/common-values-ampc-hnsw.yaml" -f "$p/values-ampc-hnsw.yaml" \
-  -f "$base/common-values-cpu-cell.yaml" -f "$p/values-ampc-hnsw-b.yaml"
+  -f "$base/common-values-cpu-cell.yaml" -f "$p/values-iris-ampc-b.yaml"
 ```
 
 ## What happens after merge
@@ -62,8 +65,8 @@ available. Inspect scheduling, DNS init and candidate status to locate a stall.
 
 ## Stage handoff to the renamed Deployment
 
-During the rename, the candidate runs in the separate `iris-ampc/iris-ampc-b`
-Deployment. The Deployment name stays fixed while logical slots continue to
+For the one-time stage migration, the candidate ran in the separate
+`iris-ampc/iris-ampc-b` Deployment. The Deployment name stays fixed while logical slots continue to
 alternate. Keep the existing A/B DNS endpoints for this handoff so the serving
 cohort and the candidate agree on their peer lists.
 
