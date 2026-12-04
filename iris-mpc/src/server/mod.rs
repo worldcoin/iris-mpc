@@ -857,10 +857,13 @@ async fn get_shares_encryption_key_pair(
     config: &Config,
     aws_clients: &AwsClients,
 ) -> Result<SharesEncryptionKeyPairs> {
-    let key_pair_result = SharesEncryptionKeyPairs::from_storage(
+    let require_quantum_box = config.quantum_box_private_key_region.is_some();
+    let key_pair_result = SharesEncryptionKeyPairs::from_storage_with_quantum_box(
         aws_clients.secrets_manager_client.clone(),
+        aws_clients.quantum_box_secrets_manager_client.clone(),
         &config.environment,
         &config.party_id,
+        require_quantum_box,
     )
     .await;
 

@@ -17,6 +17,7 @@ helpers = [
   "dep:aws-sdk-sqs",
   "dep:aws-sdk-s3",
   "dep:aws-sdk-secretsmanager",
+  "dep:quantum-box",
   "dep:reqwest",
 ]
 explicit-sns-batching = ["dep:zstd"]
@@ -48,6 +49,7 @@ config.workspace = true
 chrono = { version = "0.4.38", features = ["serde"] }
 reqwest = { workspace = true, optional = true, features = ["blocking", "json"] }
 alkali = { workspace = true, optional = true }
+quantum-box = { workspace = true, optional = true }
 hmac = "0.12"
 http = "1.1.0"
 percent-encoding = "2"

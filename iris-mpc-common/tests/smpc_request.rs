@@ -4,7 +4,7 @@ mod tests {
     use aws_sdk_s3::Client as S3Client;
     use base64::{engine::general_purpose::STANDARD, Engine};
     use iris_mpc_common::helpers::{
-        key_pair::{SharesDecodingError, SharesEncryptionKeyPairs},
+        key_pair::{QuantumBoxKeyPairs, SharesDecodingError, SharesEncryptionKeyPairs},
         sha256::sha256_as_hex_string,
         smpc_request::{
             decrypt_iris_share, get_iris_data_by_party_id, validate_iris_share, IrisCodeSharesJSON,
@@ -283,6 +283,141 @@ mod tests {
         let result = decrypt_iris_share(encoded_share, &key_pair);
 
         assert!(matches!(result, Err(SharesDecodingError::SerdeError(_))));
+    }
+
+    fn dual_key_pairs(
+        qb_current_seed: [u8; 32],
+        qb_previous_seed: Option<[u8; 32]>,
+    ) -> (
+        SharesEncryptionKeyPairs,
+        quantum_box::PublicKey,
+        Option<quantum_box::PublicKey>,
+    ) {
+        let qb_keys = QuantumBoxKeyPairs::from_b64_seed_strings(
+            STANDARD.encode(qb_current_seed),
+            qb_previous_seed.map(|s| STANDARD.encode(s)),
+        )
+        .unwrap();
+        let qb_current_pk = qb_keys.current_key_pair.public_key().unwrap();
+        let qb_previous_pk = qb_keys
+            .previous_key_pair
+            .as_ref()
+            .map(|k| k.public_key().unwrap());
+        let key_pairs = get_key_pairs(
+            CURRENT_PRIVATE_KEY.to_string(),
+            PREVIOUS_PRIVATE_KEY.to_string(),
+        )
+        .with_quantum_box_key_pairs(Some(qb_keys));
+        (key_pairs, qb_current_pk, qb_previous_pk)
+    }
+
+    #[tokio::test]
+    async fn test_decrypt_iris_share_quantum_box_current_and_previous_alongside_legacy() {
+        let iris_code_shares_json = mock_iris_code_shares_json();
+        let json_string = serde_json::to_string(&iris_code_shares_json).unwrap();
+        let (key_pairs, qb_current_pk, qb_previous_pk) =
+            dual_key_pairs([0x11; 32], Some([0x22; 32]));
+
+        // 1. Quantum Box current key.
+        let qb_current_ct =
+            quantum_box::PublicKey::seal(&qb_current_pk, json_string.as_bytes(), None).unwrap();
+        assert_eq!(
+            decrypt_iris_share(STANDARD.encode(qb_current_ct), &key_pairs).unwrap(),
+            iris_code_shares_json
+        );
+
+        // 2. Quantum Box previous key.
+        let qb_previous_ct = quantum_box::PublicKey::seal(
+            qb_previous_pk.as_ref().unwrap(),
+            json_string.as_bytes(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            decrypt_iris_share(STANDARD.encode(qb_previous_ct), &key_pairs).unwrap(),
+            iris_code_shares_json
+        );
+
+        // 3. Legacy ECDH current key still works with Quantum Box keys loaded.
+        let ecdh_current_pk = sealedbox::PublicKey::try_from(
+            STANDARD
+                .decode(CURRENT_PUBLIC_KEY.as_bytes())
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap();
+        let ecdh_current_ct = seal(json_string.as_bytes(), &ecdh_current_pk);
+        assert_eq!(
+            decrypt_iris_share(STANDARD.encode(ecdh_current_ct), &key_pairs).unwrap(),
+            iris_code_shares_json
+        );
+
+        // 4. Legacy ECDH previous key still works with Quantum Box keys loaded.
+        let ecdh_previous_pk = sealedbox::PublicKey::try_from(
+            STANDARD
+                .decode(PREVIOUS_PUBLIC_KEY.as_bytes())
+                .unwrap()
+                .as_slice(),
+        )
+        .unwrap();
+        let ecdh_previous_ct = seal(json_string.as_bytes(), &ecdh_previous_pk);
+        assert_eq!(
+            decrypt_iris_share(STANDARD.encode(ecdh_previous_ct), &key_pairs).unwrap(),
+            iris_code_shares_json
+        );
+    }
+
+    #[tokio::test]
+    async fn test_decrypt_iris_share_quantum_box_error_cases() {
+        let iris_code_shares_json = mock_iris_code_shares_json();
+        let json_string = serde_json::to_string(&iris_code_shares_json).unwrap();
+        let (key_pairs, qb_current_pk, _) = dual_key_pairs([0x33; 32], None);
+
+        // Wrong Quantum Box key -> QuantumBoxOpenError.
+        let unrelated_pk = quantum_box::SecretKey::from_seed(&[0x99; 32]).public_key();
+        let wrong_qb_ct =
+            quantum_box::PublicKey::seal(&unrelated_pk, json_string.as_bytes(), None).unwrap();
+        assert!(matches!(
+            decrypt_iris_share(STANDARD.encode(&wrong_qb_ct), &key_pairs),
+            Err(SharesDecodingError::QuantumBoxOpenError)
+        ));
+
+        // Legacy ciphertext sealed with wrong ECDH key -> still SealedBoxOpenError.
+        let unrelated_ecdh_pk = sealedbox::Keypair::generate().unwrap().public_key;
+        let wrong_ecdh_ct = seal(json_string.as_bytes(), &unrelated_ecdh_pk);
+        assert!(matches!(
+            decrypt_iris_share(STANDARD.encode(wrong_ecdh_ct), &key_pairs),
+            Err(SharesDecodingError::SealedBoxOpenError)
+        ));
+
+        // Quantum Box ciphertext when no Quantum Box keys are loaded -> SealedBoxOpenError.
+        let legacy_only = get_key_pairs(
+            CURRENT_PRIVATE_KEY.to_string(),
+            PREVIOUS_PRIVATE_KEY.to_string(),
+        );
+        let qb_ct =
+            quantum_box::PublicKey::seal(&qb_current_pk, json_string.as_bytes(), None).unwrap();
+        assert!(matches!(
+            decrypt_iris_share(STANDARD.encode(qb_ct), &legacy_only),
+            Err(SharesDecodingError::SealedBoxOpenError)
+        ));
+
+        // Invalid UTF-8 inside valid Quantum Box ciphertext.
+        let invalid_utf8 = vec![0, 159, 146, 150];
+        let invalid_utf8_ct =
+            quantum_box::PublicKey::seal(&qb_current_pk, &invalid_utf8, None).unwrap();
+        assert!(matches!(
+            decrypt_iris_share(STANDARD.encode(invalid_utf8_ct), &key_pairs),
+            Err(SharesDecodingError::DecodedShareParsingToUTF8Error(_))
+        ));
+
+        // Invalid JSON inside valid Quantum Box ciphertext.
+        let invalid_json_ct =
+            quantum_box::PublicKey::seal(&qb_current_pk, b"not-json", None).unwrap();
+        assert!(matches!(
+            decrypt_iris_share(STANDARD.encode(invalid_json_ct), &key_pairs),
+            Err(SharesDecodingError::SerdeError(_))
+        ));
     }
 
     #[tokio::test]

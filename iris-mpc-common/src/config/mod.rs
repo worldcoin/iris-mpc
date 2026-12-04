@@ -162,6 +162,11 @@ pub struct Config {
     #[serde(default)]
     pub shares_bucket_region: Option<String>,
 
+    /// Region of the Quantum Box private key secret in Secrets Manager.
+    /// Defaults to the shared AWS region.
+    #[serde(default)]
+    pub quantum_box_private_key_region: Option<String>,
+
     #[serde(default)]
     pub clear_db_before_init: bool,
 
@@ -921,6 +926,7 @@ impl From<Config> for CommonConfig {
             public_key_base_url,
             shares_bucket_name,
             shares_bucket_region: _, // shares transport settings are local to each server
+            quantum_box_private_key_region: _, // secrets region settings are local to each server
             clear_db_before_init,
             init_db_size,
             max_db_size,
@@ -1134,10 +1140,12 @@ mod tests {
         assert!(config.requests_queue_region.is_none());
         assert!(config.results_topic_region.is_none());
         assert!(config.shares_bucket_region.is_none());
+        assert!(config.quantum_box_private_key_region.is_none());
         let common = CommonConfig::from(config.clone());
         config.requests_queue_region = Some("eu-central-1".to_owned());
         config.results_topic_region = Some("eu-central-1".to_owned());
         config.shares_bucket_region = Some("eu-central-1".to_owned());
+        config.quantum_box_private_key_region = Some("eu-central-1".to_owned());
         assert_eq!(CommonConfig::from(config), common);
     }
 

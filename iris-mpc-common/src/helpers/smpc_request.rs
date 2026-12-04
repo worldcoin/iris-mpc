@@ -1,4 +1,7 @@
-use super::{key_pair::SharesDecodingError, sha256::sha256_as_hex_string};
+use super::{
+    key_pair::{QuantumBoxOpenOutcome, SharesDecodingError},
+    sha256::sha256_as_hex_string,
+};
 use crate::helpers::key_pair::SharesEncryptionKeyPairs;
 use aws_sdk_s3::Client as S3Client;
 use aws_sdk_sns::types::MessageAttributeValue;
@@ -296,6 +299,43 @@ pub async fn get_iris_data_by_party_id(
     }
 }
 
+fn decrypt_legacy_sealed_box(
+    share_bytes: &[u8],
+    key_pairs: &SharesEncryptionKeyPairs,
+) -> Result<Vec<u8>, SharesDecodingError> {
+    // Try decrypting with key_pairs.current_key_pair, if it fails, try decrypting
+    // with key_pairs.previous_key_pair (if it exists, otherwise, return an error).
+    match key_pairs
+        .current_key_pair
+        .open_sealed_box_slice(share_bytes)
+    {
+        Ok(bytes) => {
+            metrics::counter!(
+                "iris_share_decryption",
+                "scheme" => "ecdh",
+                "key_stage" => "current"
+            )
+            .increment(1);
+            Ok(bytes)
+        }
+        Err(SharesDecodingError::SealedBoxOpenError) => {
+            if let Some(key_pair) = &key_pairs.previous_key_pair {
+                let bytes = key_pair.open_sealed_box_slice(share_bytes)?;
+                metrics::counter!(
+                    "iris_share_decryption",
+                    "scheme" => "ecdh",
+                    "key_stage" => "previous"
+                )
+                .increment(1);
+                Ok(bytes)
+            } else {
+                Err(SharesDecodingError::SealedBoxOpenError)
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub fn decrypt_iris_share(
     share: String,
     key_pairs: &SharesEncryptionKeyPairs,
@@ -304,34 +344,47 @@ pub fn decrypt_iris_share(
         .decode(share.as_bytes())
         .map_err(|_| SharesDecodingError::Base64DecodeError)?;
 
-    // try decrypting with key_pairs.current_key_pair, if it fails, try decrypting
-    // with key_pairs.previous_key_pair (if it exists, otherwise, return an error)
-    let decrypted = match key_pairs
-        .current_key_pair
-        .open_sealed_box(share_bytes.clone())
-    {
-        Ok(bytes) => Ok(bytes),
-        Err(SharesDecodingError::SealedBoxOpenError) => {
-            if let Some(key_pair) = &key_pairs.previous_key_pair {
-                key_pair.open_sealed_box(share_bytes)
-            } else {
-                Err(SharesDecodingError::SealedBoxOpenError)
+    let mut quantum_box_open_failed = false;
+    let decrypted = if let Some(qb_keys) = &key_pairs.quantum_box_key_pairs {
+        match qb_keys.try_open(&share_bytes) {
+            QuantumBoxOpenOutcome::Opened {
+                plaintext,
+                is_current,
+            } => {
+                let key_stage = if is_current { "current" } else { "previous" };
+                metrics::counter!(
+                    "iris_share_decryption",
+                    "scheme" => "quantum_box",
+                    "key_stage" => key_stage
+                )
+                .increment(1);
+                Ok(plaintext)
+            }
+            QuantumBoxOpenOutcome::NotQuantumBox => {
+                decrypt_legacy_sealed_box(&share_bytes, key_pairs)
+            }
+            QuantumBoxOpenOutcome::OpenFailed => {
+                quantum_box_open_failed = true;
+                decrypt_legacy_sealed_box(&share_bytes, key_pairs)
             }
         }
-        Err(error) => Err(error),
+    } else {
+        decrypt_legacy_sealed_box(&share_bytes, key_pairs)
     };
 
-    let iris_share = match decrypted {
-        Ok(bytes) => {
-            let json_string = String::from_utf8(bytes)
-                .map_err(SharesDecodingError::DecodedShareParsingToUTF8Error)?;
-
-            let iris_share: IrisCodeSharesJSON =
-                serde_json::from_str(&json_string).map_err(SharesDecodingError::SerdeError)?;
-            iris_share
+    let bytes = match decrypted {
+        Ok(bytes) => bytes,
+        Err(SharesDecodingError::SealedBoxOpenError) if quantum_box_open_failed => {
+            return Err(SharesDecodingError::QuantumBoxOpenError);
         }
         Err(e) => return Err(e),
     };
+
+    let json_string =
+        String::from_utf8(bytes).map_err(SharesDecodingError::DecodedShareParsingToUTF8Error)?;
+
+    let iris_share: IrisCodeSharesJSON =
+        serde_json::from_str(&json_string).map_err(SharesDecodingError::SerdeError)?;
 
     Ok(iris_share)
 }
