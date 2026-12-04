@@ -28,6 +28,8 @@ pub enum SharesDecodingError {
     SealedBoxOpenError,
     #[error("Quantum box open error")]
     QuantumBoxOpenError,
+    #[error("Secret rotated concurrently during load")]
+    SecretRotationInProgress,
     #[error("Public key not found error")]
     PreviousKeyNotFound,
     #[error("Previous key not found error")]
@@ -73,6 +75,7 @@ impl From<ampc_server_utils::decryption::SharesDecodingError> for SharesDecoding
                 Self::SealedBoxOpenError
             }
             SharedError::QuantumBoxOpenError => Self::QuantumBoxOpenError,
+            SharedError::SecretRotationInProgress => Self::SecretRotationInProgress,
             SharedError::CryptoError(e) => Self::CryptoError(e),
             SharedError::PrivateKeyNotFound => Self::PrivateKeyNotFound,
             SharedError::Base64DecodeError => Self::Base64DecodeError,
