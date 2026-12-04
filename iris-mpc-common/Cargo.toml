@@ -73,3 +73,4 @@ zstd = { version = "0.14.3", optional = true }
 [dev-dependencies]
 float_eq = "1"
 aws-credential-types = "1.3.0"
+quantum-box = { workspace = true }

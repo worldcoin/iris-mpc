@@ -304,34 +304,15 @@ pub fn decrypt_iris_share(
         .decode(share.as_bytes())
         .map_err(|_| SharesDecodingError::Base64DecodeError)?;
 
-    // try decrypting with key_pairs.current_key_pair, if it fails, try decrypting
-    // with key_pairs.previous_key_pair (if it exists, otherwise, return an error)
-    let decrypted = match key_pairs
-        .current_key_pair
-        .open_sealed_box(share_bytes.clone())
-    {
-        Ok(bytes) => Ok(bytes),
-        Err(SharesDecodingError::SealedBoxOpenError) => {
-            if let Some(key_pair) = &key_pairs.previous_key_pair {
-                key_pair.open_sealed_box(share_bytes)
-            } else {
-                Err(SharesDecodingError::SealedBoxOpenError)
-            }
-        }
-        Err(error) => Err(error),
-    };
+    let decrypted =
+        ampc_server_utils::decryption::decrypt_binary_share_with_info(&share_bytes, key_pairs)
+            .map_err(SharesDecodingError::from)?;
 
-    let iris_share = match decrypted {
-        Ok(bytes) => {
-            let json_string = String::from_utf8(bytes)
-                .map_err(SharesDecodingError::DecodedShareParsingToUTF8Error)?;
+    let json_string = String::from_utf8(decrypted.plaintext)
+        .map_err(SharesDecodingError::DecodedShareParsingToUTF8Error)?;
 
-            let iris_share: IrisCodeSharesJSON =
-                serde_json::from_str(&json_string).map_err(SharesDecodingError::SerdeError)?;
-            iris_share
-        }
-        Err(e) => return Err(e),
-    };
+    let iris_share: IrisCodeSharesJSON =
+        serde_json::from_str(&json_string).map_err(SharesDecodingError::SerdeError)?;
 
     Ok(iris_share)
 }
