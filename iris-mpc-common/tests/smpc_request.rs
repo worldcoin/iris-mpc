@@ -188,7 +188,8 @@ mod tests {
         assert!(matches!(
             key_pair
                 .current_key_pair
-                .open_sealed_box(STANDARD.decode(&encoded_share).unwrap()),
+                .open_sealed_box(STANDARD.decode(&encoded_share).unwrap())
+                .map_err(SharesDecodingError::from),
             Err(SharesDecodingError::SealedBoxOpenError)
         ));
 

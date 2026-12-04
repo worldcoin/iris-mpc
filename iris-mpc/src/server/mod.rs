@@ -862,7 +862,8 @@ async fn get_shares_encryption_key_pair(
         aws_clients.secrets_manager_client.clone(),
         aws_clients.quantum_box_secrets_manager_client.clone(),
         &config.environment,
-        &config.party_id,
+        "iris-mpc",
+        config.party_id,
         require_quantum_box,
     )
     .await;
