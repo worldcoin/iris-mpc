@@ -17,68 +17,92 @@ MAX_KEY_BYTES = 1024 * 1024
 PARTY_ORDER = ("fau", "berkeley-university", "kaist-university")
 PARTY_SLUGS = frozenset(PARTY_ORDER)
 QUANTUM_BOX_KEY_BYTES = 1216
-REGISTRY_ENVIRONMENTS = {"keys.json": "prod", "keys-staging.json": "stage"}
 USER_AGENT = "Mozilla/5.0 (compatible; iris-mpc-key-check/1.0; +https://github.com/worldcoin/iris-mpc)"
 
 
-def parse_registry(registry):
-    if not isinstance(registry, dict) or not isinstance(registry.get("iris"), dict):
-        raise ValueError("Expected an object containing iris.parties")
-    parties = registry["iris"].get("parties")
+def parse_parties(parties, label, expected_bytes=32):
     if not isinstance(parties, list):
-        raise ValueError("iris.parties must be an array")
+        raise ValueError(f"{label} must be an array")
     if len(parties) != len(PARTY_SLUGS):
-        raise ValueError("iris.parties must contain exactly three parties")
+        raise ValueError(f"{label} must contain exactly three parties")
 
     locations = []
     slugs = set()
+    public_keys = set()
     for index, party in enumerate(parties):
-        label = f"iris.parties[{index}]"
+        entry = f"{label}[{index}]"
         if not isinstance(party, dict):
-            raise ValueError(f"{label} must be an object")
+            raise ValueError(f"{entry} must be an object")
         slug = party.get("slu")
         if not isinstance(slug, str) or slug not in PARTY_SLUGS or slug in slugs:
-            raise ValueError(f"{label}.slu must be one of {', '.join(sorted(PARTY_SLUGS))}, each exactly once")
+            raise ValueError(f"{entry}.slu must be one of {', '.join(sorted(PARTY_SLUGS))}, each exactly once")
         slugs.add(slug)
         checksum = party.get("chk")
         if not isinstance(checksum, str):
-            raise ValueError(f"{label}.chk must be a string")
+            raise ValueError(f"{entry}.chk must be a string")
         algorithm, separator, digest = checksum.partition(":")
         lengths = {"sha256": 64, "sha512": 128}
         if algorithm not in lengths or not separator:
-            raise ValueError(f"{label}.chk must use sha256 or sha512")
+            raise ValueError(f"{entry}.chk must use sha256 or sha512")
         if not re.fullmatch(rf"[0-9a-fA-F]{{{lengths[algorithm]}}}", digest):
-            raise ValueError(f"{label}.chk must contain a {lengths[algorithm]}-digit hex digest")
+            raise ValueError(f"{entry}.chk must contain a {lengths[algorithm]}-digit hex digest")
         key_b64 = party.get("key_b64")
         if not isinstance(key_b64, str):
-            raise ValueError(f"{label}.key_b64 must be a string")
+            raise ValueError(f"{entry}.key_b64 must be a string")
         try:
             key_data = key_b64.encode("ascii")
             actual = hashlib.new(algorithm, key_data).hexdigest()
             if actual != digest.lower():
                 raise ValueError(f"Checksum mismatch: expected {algorithm}:{digest}, got {algorithm}:{actual}")
-            validate_public_key(key_data)
+            key_bytes = validate_public_key(key_data, expected_bytes=expected_bytes)
         except ValueError as error:
-            raise ValueError(f"{label}.key_b64: {error}") from error
+            raise ValueError(f"{entry}.key_b64: {error}") from error
+        public_keys.add(key_bytes)
         urls = party.get("pub")
         if isinstance(urls, str):
             urls = [urls]
         if not isinstance(urls, list) or not urls:
-            raise ValueError(f"{label}.pub must be a URL or a nonempty URL array")
+            raise ValueError(f"{entry}.pub must be a URL or a nonempty URL array")
         for url in urls:
             if not isinstance(url, str):
-                raise ValueError(f"{label}.pub URLs must be strings")
+                raise ValueError(f"{entry}.pub URLs must be strings")
             parsed = urlsplit(url)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
-                raise ValueError(f"{label}.pub must contain HTTP(S) URLs")
+                raise ValueError(f"{entry}.pub must contain HTTP(S) URLs")
             if parsed.username is not None or parsed.password is not None:
-                raise ValueError(f"{label}.pub URLs must not contain credentials")
+                raise ValueError(f"{entry}.pub URLs must not contain credentials")
             # Accessing port also rejects malformed or out-of-range ports.
             _ = parsed.port
             if "#" in url:
-                raise ValueError(f"{label}.pub URLs must not contain fragments")
+                raise ValueError(f"{entry}.pub URLs must not contain fragments")
             locations.append((slug, url, algorithm, digest.lower(), key_data))
+    return locations, public_keys
+
+
+def parse_registry(registry):
+    if not isinstance(registry, dict) or not isinstance(registry.get("iris"), dict):
+        raise ValueError("Expected an object containing iris.parties")
+    locations, _ = parse_parties(registry["iris"].get("parties"), "iris.parties", expected_bytes=32)
     return locations
+
+
+def parse_quantum_box(registry):
+    iris = registry.get("iris") if isinstance(registry, dict) else None
+    if not isinstance(iris, dict):
+        raise ValueError("Expected an iris registry object")
+    if "quantum_box" not in iris:
+        return [], set()
+    document = iris["quantum_box"]
+    if not isinstance(document, dict) or set(document) != {"parties"}:
+        raise ValueError("iris.quantum_box must contain only parties")
+    locations, public_keys = parse_parties(
+        document["parties"],
+        "iris.quantum_box.parties",
+        expected_bytes=QUANTUM_BOX_KEY_BYTES,
+    )
+    if len(public_keys) != len(PARTY_SLUGS):
+        raise ValueError("iris.quantum_box.parties must not reuse a public key")
+    return locations, public_keys
 
 
 def validate_public_key(data, expected_bytes=32):
@@ -95,63 +119,6 @@ def validate_public_key(data, expected_bytes=32):
     if len(decoded) != expected_bytes:
         raise ValueError(f"Key must decode to exactly {expected_bytes} bytes, got {len(decoded)}")
     return decoded
-
-
-def quantum_box_public_keys(registry, environment):
-    iris = registry.get("iris") if isinstance(registry, dict) else None
-    if not isinstance(iris, dict):
-        raise ValueError("Expected an iris registry object")
-    if "quantum_box" not in iris:
-        return set()
-    document = iris["quantum_box"]
-    if not isinstance(document, dict) or set(document) - {"version", "environment", "current", "previous"}:
-        raise ValueError("iris.quantum_box must contain version, environment, current and optional previous")
-    if type(document.get("version")) is not int or document["version"] != 1:
-        raise ValueError("iris.quantum_box.version must be 1")
-    if environment not in REGISTRY_ENVIRONMENTS.values() or document.get("environment") != environment:
-        raise ValueError("iris.quantum_box.environment must match the registry source (stage or prod)")
-
-    generations = set()
-    key_ids = set()
-    public_keys = set()
-    for slot in ("current", "previous"):
-        if slot == "previous" and slot not in document:
-            continue
-        label = f"iris.quantum_box.{slot}"
-        key_set = document.get(slot)
-        if not isinstance(key_set, dict) or set(key_set) != {"generation", "parties"}:
-            raise ValueError(f"{label} must contain generation and parties")
-        generation = key_set["generation"]
-        if type(generation) is not int or not 1 <= generation <= 0xffffffff or generation in generations:
-            raise ValueError(f"{label}.generation must be a distinct positive u32")
-        generations.add(generation)
-        parties = key_set["parties"]
-        if not isinstance(parties, list) or len(parties) != len(PARTY_ORDER):
-            raise ValueError(f"{label}.parties must contain exactly three parties")
-        for party_id, (party, slug) in enumerate(zip(parties, PARTY_ORDER)):
-            entry = f"{label}.parties[{party_id}]"
-            if not isinstance(party, dict) or set(party) != {"slu", "key_id", "key_b64", "chk"}:
-                raise ValueError(f"{entry} must contain slu, key_id, key_b64 and chk")
-            if party["slu"] != slug:
-                raise ValueError(f"{entry}.slu must be {slug}")
-            if not isinstance(party["key_b64"], str):
-                raise ValueError(f"{entry}.key_b64 must be a string")
-            try:
-                key_data = party["key_b64"].encode("ascii")
-                key_bytes = validate_public_key(key_data, QUANTUM_BOX_KEY_BYTES)
-            except ValueError as error:
-                raise ValueError(f"{entry}.key_b64: {error}") from error
-            if party["chk"] != f"sha256:{hashlib.sha256(key_data).hexdigest()}":
-                raise ValueError(f"{entry}.chk checksum mismatch")
-            if key_bytes in public_keys:
-                raise ValueError(f"{entry}.key_b64 reuses a public key")
-            key_id = party["key_id"]
-            prefix = f"iris-mpc/quantum-box/v1/{environment}/{party_id}/{generation}\0".encode("ascii")
-            if not isinstance(key_id, str) or key_id in key_ids or key_id != hashlib.sha256(prefix + key_bytes).hexdigest():
-                raise ValueError(f"{entry}.key_id must be unique and match the public key and its context")
-            key_ids.add(key_id)
-            public_keys.add(key_bytes)
-    return public_keys
 
 
 def unique_fields(pairs):
@@ -195,15 +162,16 @@ def checkout_path(url, repository, repo_root):
     return None
 
 
-def verify_registry(registry, repository=None, repo_root=".", *, environment=None, other_registry=None):
+def verify_registry(registry, repository=None, repo_root=".", *, other_registry=None):
     locations = parse_registry(registry)
-    public_keys = quantum_box_public_keys(registry, environment)
+    qb_locations, qb_public_keys = parse_quantum_box(registry)
     if other_registry is not None:
-        other_environment = {"stage": "prod", "prod": "stage"}.get(environment)
-        if public_keys & quantum_box_public_keys(other_registry, other_environment):
+        _, other_qb_public_keys = parse_quantum_box(other_registry)
+        if qb_public_keys & other_qb_public_keys:
             raise ValueError("Quantum Box public keys must be distinct across stage and prod")
+    all_locations = locations + qb_locations
     failures = 0
-    for slug, url, algorithm, expected, key_data in locations:
+    for slug, url, algorithm, expected, key_data in all_locations:
         try:
             local_path = checkout_path(url, repository, repo_root)
             source = f"checkout:{local_path}" if local_path is not None else url
@@ -225,7 +193,7 @@ def verify_registry(registry, repository=None, repo_root=".", *, environment=Non
         except (OSError, ValueError) as error:
             failures += 1
             print(f"FAIL: {slug} {url}: {error}", file=sys.stderr)
-    print(f"Checked {len(locations)} key locations; {failures} failed.")
+    print(f"Checked {len(all_locations)} key locations; {failures} failed.")
     return 1 if failures else 0
 
 
@@ -234,7 +202,6 @@ def main():
     parser.add_argument("registry", nargs="?", type=Path, default=Path("keys.json"))
     parser.add_argument("--repository", help="owner/repo whose main raw URLs should use local files")
     parser.add_argument("--repo-root", type=Path, help="Checkout root (defaults to the registry directory)")
-    parser.add_argument("--environment", choices=("stage", "prod"), help="Expected environment for a registry snapshot")
     parser.add_argument("--other-registry", type=Path, help="Registry for the other environment, to check for reused Quantum Box keys")
     args = parser.parse_args()
     path = args.registry
@@ -243,7 +210,6 @@ def main():
             load_registry(path),
             args.repository,
             args.repo_root if args.repo_root is not None else path.resolve().parent,
-            environment=args.environment or REGISTRY_ENVIRONMENTS.get(path.name),
             other_registry=load_registry(args.other_registry) if args.other_registry else None,
         )
     except (OSError, ValueError) as error:
