@@ -23,7 +23,6 @@ ENV CARGO_HOME="/root/.cargo"
 RUN rustup toolchain install 1.89.0
 RUN rustup default 1.89.0
 RUN rustup component add cargo
-RUN cargo install cargo-edit --version 0.13.6 --locked
 
 FROM build-image AS build-app
 WORKDIR /src/iris-mpc

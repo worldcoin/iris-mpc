@@ -3,7 +3,6 @@ use std::{env, path::Path, time::Duration};
 use async_from::AsyncFrom;
 use aws_config::{retry::RetryConfig, timeout::TimeoutConfig, SdkConfig};
 use aws_sdk_s3::{config::Builder as S3ConfigBuilder, Client as S3Client};
-use aws_sdk_secretsmanager::Client as SecretsManagerClient;
 use aws_sdk_sns::Client as SNSClient;
 use aws_sdk_sqs::{config::Builder, config::Region, Client as SQSClient};
 
@@ -135,12 +134,6 @@ fn get_region() -> Region {
     };
 
     Region::new(region)
-}
-
-impl From<&AwsClientConfig> for SecretsManagerClient {
-    fn from(config: &AwsClientConfig) -> Self {
-        SecretsManagerClient::new(config.sdk())
-    }
 }
 
 impl From<&AwsClientConfig> for SNSClient {

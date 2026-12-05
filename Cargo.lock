@@ -630,35 +630,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aws-sdk-rds"
-version = "1.144.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9abd3c046b42fbb0866d6011c5cc32fd843dd3af2d493bdfb8c80186ef96659b"
-dependencies = [
- "arc-swap",
- "aws-credential-types",
- "aws-runtime",
- "aws-sigv4",
- "aws-smithy-async",
- "aws-smithy-http",
- "aws-smithy-json",
- "aws-smithy-observability",
- "aws-smithy-query",
- "aws-smithy-runtime",
- "aws-smithy-runtime-api",
- "aws-smithy-schema 0.2.0",
- "aws-smithy-types",
- "aws-smithy-xml",
- "aws-types",
- "fastrand",
- "http 0.2.12",
- "http 1.4.1",
- "regex-lite",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "aws-sdk-s3"
 version = "1.144.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3368,9 +3339,7 @@ dependencies = [
  "async-trait",
  "async_from",
  "aws-config",
- "aws-sdk-rds",
  "aws-sdk-s3",
- "aws-sdk-secretsmanager",
  "aws-sdk-sns",
  "aws-sdk-sqs",
  "base64 0.22.1",

@@ -276,15 +276,6 @@ impl MpcNode {
         Ok(())
     }
 
-    #[allow(dead_code)]
-    pub async fn persist_modification(&self, id: i64) -> Result<()> {
-        let mut tx = self.gpu_stores.iris.tx().await?;
-        db_ops::persist_modification(&mut tx, id).await?;
-        tx.commit().await?;
-
-        Ok(())
-    }
-
     /// Insert additional irises into the CPU iris store and update the persistent state
     /// to indicate those irises were indexed. This simulates a scenario where the CPU
     /// database thinks it indexed more irises than what's in the S3 checkpoint.
@@ -549,22 +540,6 @@ pub mod db_ops {
             .collect();
 
         Ok(ids)
-    }
-
-    pub async fn persist_modification(
-        tx: &mut Transaction<'_, Postgres>,
-        modification_id: i64,
-    ) -> Result<()> {
-        let query = sqlx::query(
-            r#"
-            UPDATE modifications SET status = 'COMPLETED', persisted = true
-            WHERE id = $1;
-            "#,
-        )
-        .bind(modification_id);
-        query.execute(tx.deref_mut()).await?;
-
-        Ok(())
     }
 
     /// Writes a modification to the modifications table, overwriting fields if the specified
