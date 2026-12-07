@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - codex/pop-4652-stage-mlkem1024
       - wojteksromek/pop-4523-stage-move-the-shares-bucket-from-eu
   release:
     types:
@@ -21,6 +22,7 @@ env:
 
 jobs:
   docker:
+    if: github.ref != 'refs/heads/codex/pop-4652-stage-mlkem1024'
     name: Build and push arm64 image
     timeout-minutes: 40
     runs-on:
@@ -111,7 +113,9 @@ jobs:
           {
             echo "tags<<EOF"
             echo "${REGISTRY}/${IMAGE_NAME_AMD64}:${GITHUB_SHA}"
-            echo "${REGISTRY}/${IMAGE_NAME_AMD64}:latest"
+            if [ "$GITHUB_REF" != "refs/heads/codex/pop-4652-stage-mlkem1024" ]; then
+              echo "${REGISTRY}/${IMAGE_NAME_AMD64}:latest"
+            fi
             if [ -n "${RELEASE_TAG_NAME}" ]; then
               echo "${REGISTRY}/${IMAGE_NAME_AMD64}:${RELEASE_TAG_NAME}"
             fi
