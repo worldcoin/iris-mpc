@@ -98,7 +98,7 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 [[package]]
 name = "ampc-actor-utils"
 version = "0.1.0"
-source = "git+https://github.com/worldcoin/ampc-common.git?rev=8155fe8f28eb6c4d2e5c58a7f944fcdec99ede73#8155fe8f28eb6c4d2e5c58a7f944fcdec99ede73"
+source = "git+https://github.com/worldcoin/ampc-common.git?rev=0b0bb4e2465bbd35537d3b306fe57b6a5c72f567#0b0bb4e2465bbd35537d3b306fe57b6a5c72f567"
 dependencies = [
  "aes-prng",
  "ampc-secret-sharing",
@@ -118,6 +118,7 @@ dependencies = [
  "rand 0.8.6",
  "rand_chacha 0.3.1",
  "rand_distr",
+ "rustls",
  "serde",
  "serde_json",
  "socket2 0.6.4",
@@ -131,7 +132,7 @@ dependencies = [
 [[package]]
 name = "ampc-anon-stats"
 version = "0.1.0"
-source = "git+https://github.com/worldcoin/ampc-common.git?rev=8155fe8f28eb6c4d2e5c58a7f944fcdec99ede73#8155fe8f28eb6c4d2e5c58a7f944fcdec99ede73"
+source = "git+https://github.com/worldcoin/ampc-common.git?rev=0b0bb4e2465bbd35537d3b306fe57b6a5c72f567#0b0bb4e2465bbd35537d3b306fe57b6a5c72f567"
 dependencies = [
  "ampc-actor-utils",
  "ampc-secret-sharing",
@@ -157,7 +158,7 @@ dependencies = [
 [[package]]
 name = "ampc-secret-sharing"
 version = "0.1.0"
-source = "git+https://github.com/worldcoin/ampc-common.git?rev=8155fe8f28eb6c4d2e5c58a7f944fcdec99ede73#8155fe8f28eb6c4d2e5c58a7f944fcdec99ede73"
+source = "git+https://github.com/worldcoin/ampc-common.git?rev=0b0bb4e2465bbd35537d3b306fe57b6a5c72f567#0b0bb4e2465bbd35537d3b306fe57b6a5c72f567"
 dependencies = [
  "aes-prng",
  "base64 0.22.1",
@@ -173,7 +174,7 @@ dependencies = [
 [[package]]
 name = "ampc-server-utils"
 version = "0.1.0"
-source = "git+https://github.com/worldcoin/ampc-common.git?rev=8155fe8f28eb6c4d2e5c58a7f944fcdec99ede73#8155fe8f28eb6c4d2e5c58a7f944fcdec99ede73"
+source = "git+https://github.com/worldcoin/ampc-common.git?rev=0b0bb4e2465bbd35537d3b306fe57b6a5c72f567#0b0bb4e2465bbd35537d3b306fe57b6a5c72f567"
 dependencies = [
  "alkali",
  "aws-sdk-secretsmanager",
@@ -189,6 +190,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sqlx",
  "thiserror 2.0.18",
  "tokio",
@@ -5330,9 +5332,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.150"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8014e44b4736ed0538adeecded0fce2a272f22dc9578a7eb6b2d9993c74cfb9"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
