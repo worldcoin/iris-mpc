@@ -1,11 +1,12 @@
 use alkali::AlkaliError;
 use aws_sdk_secretsmanager::{error::SdkError, operation::get_secret_value::GetSecretValueError};
-use std::string::FromUtf8Error;
+use std::{string::FromUtf8Error, time::Duration};
 use thiserror::Error;
 
 pub use ampc_server_utils::decryption::{
     DecryptedShare, DecryptionScheme, KeyStage, QuantumBoxKeyPair, QuantumBoxKeyPairs,
     QuantumBoxOpenOutcome, SharesEncryptionKeyPair, SharesEncryptionKeyPairs,
+    DEFAULT_KEY_LOAD_TIMEOUT,
 };
 
 #[derive(Error, Debug)]
@@ -30,6 +31,8 @@ pub enum SharesDecodingError {
     QuantumBoxOpenError,
     #[error("Secret rotated concurrently during load")]
     SecretRotationInProgress,
+    #[error("Timed out loading keys from Secrets Manager after {0:?}")]
+    KeyLoadTimeout(Duration),
     #[error("Public key not found error")]
     PreviousKeyNotFound,
     #[error("Previous key not found error")]
@@ -76,6 +79,7 @@ impl From<ampc_server_utils::decryption::SharesDecodingError> for SharesDecoding
             }
             SharedError::QuantumBoxOpenError => Self::QuantumBoxOpenError,
             SharedError::SecretRotationInProgress => Self::SecretRotationInProgress,
+            SharedError::KeyLoadTimeout(timeout) => Self::KeyLoadTimeout(timeout),
             SharedError::CryptoError(e) => Self::CryptoError(e),
             SharedError::PrivateKeyNotFound => Self::PrivateKeyNotFound,
             SharedError::Base64DecodeError => Self::Base64DecodeError,
