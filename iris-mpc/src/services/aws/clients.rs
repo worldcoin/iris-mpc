@@ -19,6 +19,8 @@ pub struct AwsClients {
     // used to obtain graph checkpoints. this bucket could be in a different region
     pub checkpoint_s3_client: S3Client,
     pub secrets_manager_client: SecretsManagerClient,
+    // Quantum Box private keys may live in a different region from legacy ECDH keys.
+    pub quantum_box_secrets_manager_client: SecretsManagerClient,
 }
 
 impl AwsClients {
@@ -59,6 +61,15 @@ impl AwsClients {
             None => s3_client.clone(),
         };
         let secrets_manager_client = SecretsManagerClient::new(shared_config);
+        let quantum_box_secrets_manager_client = match &config.quantum_box_private_key_region {
+            Some(region) => {
+                let sm_config = aws_sdk_secretsmanager::config::Builder::from(shared_config)
+                    .region(aws_sdk_secretsmanager::config::Region::new(region.clone()))
+                    .build();
+                SecretsManagerClient::from_conf(sm_config)
+            }
+            None => secrets_manager_client.clone(),
+        };
 
         let checkpoint_region = S3Region::new(config.graph_checkpoint_bucket_region.clone());
         let checkpoint_s3_client =
@@ -71,6 +82,7 @@ impl AwsClients {
             shares_s3_client,
             checkpoint_s3_client,
             secrets_manager_client,
+            quantum_box_secrets_manager_client,
         }
     }
 }
@@ -85,6 +97,7 @@ impl Clone for AwsClients {
             shares_s3_client: self.shares_s3_client.clone(),
             checkpoint_s3_client: self.checkpoint_s3_client.clone(),
             secrets_manager_client: self.secrets_manager_client.clone(),
+            quantum_box_secrets_manager_client: self.quantum_box_secrets_manager_client.clone(),
         }
     }
 }
@@ -129,12 +142,59 @@ mod tests {
             );
             assert_eq!(
                 clients
+                    .quantum_box_secrets_manager_client
+                    .config()
+                    .region()
+                    .unwrap()
+                    .as_ref(),
+                "eu-north-1"
+            );
+            assert_eq!(
+                clients
                     .checkpoint_s3_client
                     .config()
                     .region()
                     .unwrap()
                     .as_ref(),
                 "eu-central-1"
+            );
+        }
+    }
+
+    #[test]
+    fn quantum_box_region_overrides_only_quantum_box_secrets_manager_client() {
+        let shared_config = aws_config::SdkConfig::builder()
+            .behavior_version(aws_config::BehaviorVersion::latest())
+            .region(Region::new("eu-north-1"))
+            .build();
+
+        for (settings, expected_region) in [
+            (serde_json::json!({}), "eu-north-1"),
+            (
+                serde_json::json!({ "quantum_box_private_key_region": "eu-central-1" }),
+                "eu-central-1",
+            ),
+        ] {
+            let config: Config = serde_json::from_value(settings).unwrap();
+            let clients = AwsClients::from_sdk_config(&config, &shared_config);
+
+            assert_eq!(
+                clients
+                    .quantum_box_secrets_manager_client
+                    .config()
+                    .region()
+                    .unwrap()
+                    .as_ref(),
+                expected_region
+            );
+            assert_eq!(
+                clients
+                    .secrets_manager_client
+                    .config()
+                    .region()
+                    .unwrap()
+                    .as_ref(),
+                "eu-north-1"
             );
         }
     }

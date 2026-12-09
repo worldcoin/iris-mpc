@@ -68,6 +68,7 @@ sqlx = { version = "0.8", features = ["runtime-tokio-native-tls", "postgres", "c
 tracing = "0.1.40"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter"] }
 rand = "0.8"
+quantum-box = "=0.2.0"
 rayon = "1.5.1"
 ring = "0.17.8"
 reqwest = { version = "0.12", features = ["blocking", "json"] }
@@ -83,10 +84,10 @@ tokio-util = "0.7.15"
 toml = { version = "0.8.23", features = ["preserve_order"] }
 uuid = { version = "1", features = ["v4"] }
 iris-mpc-cpu = { path = "./iris-mpc-cpu" }
-ampc-anon-stats = { git = "https://github.com/worldcoin/ampc-common.git", rev = "0b0bb4e2465bbd35537d3b306fe57b6a5c72f567" }
-ampc-actor-utils = { git = "https://github.com/worldcoin/ampc-common.git", rev = "0b0bb4e2465bbd35537d3b306fe57b6a5c72f567" }
-ampc-secret-sharing = { git = "https://github.com/worldcoin/ampc-common.git", rev = "0b0bb4e2465bbd35537d3b306fe57b6a5c72f567" }
-ampc-server-utils = { git = "https://github.com/worldcoin/ampc-common.git", rev = "0b0bb4e2465bbd35537d3b306fe57b6a5c72f567" }
+ampc-anon-stats = { git = "https://github.com/worldcoin/ampc-common.git", rev = "8cf1681400ef7d58b6fffeb272c1cd37fd8b8db8" }
+ampc-actor-utils = { git = "https://github.com/worldcoin/ampc-common.git", rev = "8cf1681400ef7d58b6fffeb272c1cd37fd8b8db8" }
+ampc-secret-sharing = { git = "https://github.com/worldcoin/ampc-common.git", rev = "8cf1681400ef7d58b6fffeb272c1cd37fd8b8db8" }
+ampc-server-utils = { git = "https://github.com/worldcoin/ampc-common.git", rev = "8cf1681400ef7d58b6fffeb272c1cd37fd8b8db8" }
 
 # Abort on panics rather than unwinding.
 # This improves performance and makes panic propagation more reliable.

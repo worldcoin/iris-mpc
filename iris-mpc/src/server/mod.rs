@@ -718,6 +718,7 @@ fn process_config(config: &Config, search_mode: HawkSearchMode) -> Result<()> {
     }
     validate_full_scan_side_switching(config.full_scan_side_switching_enabled, search_mode)?;
     validate_persistence_enabled(config.disable_persistence, search_mode)?;
+    validate_quantum_box_config(config)?;
     // Load batch_size config
     tracing::info!("Set max batch size to {}", config.max_batch_size);
     Ok(())
@@ -852,17 +853,41 @@ async fn init_aws_services(config: &Config) -> Result<AwsClients> {
     AwsClients::new(config).await
 }
 
+fn validate_quantum_box_config(config: &Config) -> Result<()> {
+    if !config.quantum_box_decryption_enabled && config.quantum_box_private_key_region.is_some() {
+        return Err(eyre!(
+            "SMPC__QUANTUM_BOX_PRIVATE_KEY_REGION is set while SMPC__QUANTUM_BOX_DECRYPTION_ENABLED is false"
+        ));
+    }
+    Ok(())
+}
+
 /// Returns a party's keypair used to decrypt iris code secret shares from SQS input queue.
 async fn get_shares_encryption_key_pair(
     config: &Config,
     aws_clients: &AwsClients,
 ) -> Result<SharesEncryptionKeyPairs> {
-    let key_pair_result = SharesEncryptionKeyPairs::from_storage(
-        aws_clients.secrets_manager_client.clone(),
-        &config.environment,
-        &config.party_id,
-    )
-    .await;
+    validate_quantum_box_config(config)?;
+
+    let key_pair_result = if config.quantum_box_decryption_enabled {
+        SharesEncryptionKeyPairs::from_storage_with_quantum_box(
+            aws_clients.secrets_manager_client.clone(),
+            aws_clients.quantum_box_secrets_manager_client.clone(),
+            &config.environment,
+            "iris-mpc",
+            config.party_id,
+            true,
+        )
+        .await
+    } else {
+        SharesEncryptionKeyPairs::from_storage(
+            aws_clients.secrets_manager_client.clone(),
+            &config.environment,
+            "iris-mpc",
+            config.party_id,
+        )
+        .await
+    };
 
     if let Err(e) = &key_pair_result {
         tracing::error!("Failed to initialize shares encryption key pairs: {:?}", e);
@@ -1844,5 +1869,21 @@ mod config_tests {
         assert!(error
             .to_string()
             .contains("SMPC__FULL_SCAN_SIDE_SWITCHING_ENABLED=false"));
+    }
+
+    #[test]
+    fn quantum_box_region_requires_flag_enabled() {
+        let mut config: Config = serde_json::from_str("{}").unwrap();
+        assert!(validate_quantum_box_config(&config).is_ok());
+
+        config.quantum_box_private_key_region = Some("eu-central-1".to_owned());
+        let error = validate_quantum_box_config(&config)
+            .expect_err("region override without enabled flag must be rejected");
+        assert!(error
+            .to_string()
+            .contains("SMPC__QUANTUM_BOX_DECRYPTION_ENABLED"));
+
+        config.quantum_box_decryption_enabled = true;
+        assert!(validate_quantum_box_config(&config).is_ok());
     }
 }

@@ -69,7 +69,11 @@ ampc-anon-stats.workspace = true
 nix.workspace = true
 core_affinity.workspace = true
 zstd = { version = "0.14.3", optional = true }
+# Workaround for upstream curve25519-dalek 5.1.0 missing #[cfg(feature = "precomputed-tables")]
+# on the AVX-512 IFMA backend (triggered by -Ctarget-cpu=graniterapids in Dockerfile.amd64.linear-scan).
+curve25519-dalek = { version = "5.1.0", default-features = false, features = ["precomputed-tables"] }
 
 [dev-dependencies]
 float_eq = "1"
 aws-credential-types = "1.3.0"
+quantum-box = { workspace = true }
