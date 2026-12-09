@@ -3281,6 +3281,7 @@ dependencies = [
  "clap",
  "config",
  "core_affinity",
+ "curve25519-dalek",
  "eyre",
  "float_eq",
  "hex",
