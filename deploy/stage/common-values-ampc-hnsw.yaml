@@ -61,7 +61,7 @@ env:
   SMPC__LOAD_CHUNKS_BUFFER_SIZE: "1024"
   SMPC__CLEAR_DB_BEFORE_INIT: "false"
   SMPC__INIT_DB_SIZE: "0"
-  SMPC__MAX_DB_SIZE: "100000"
+  SMPC__MAX_DB_SIZE: "17500000"
   SMPC__FAKE_DB_SIZE: "0"
   SMPC__MAX_BATCH_SIZE: "16"
   # Three search sessions per request group, for each normal/mirror orientation.
