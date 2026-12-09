@@ -1,6 +1,9 @@
 replicaCount: 0
 strategy:
-  type: Recreate
+  type: RollingUpdate
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 0
 image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:e305dd1251da470083ecb337b7f25d3e814ca9ae@sha256:487f721f34706bc38f4711ff517610bb83345fecba1f9866cac5054a21c21586"
 nodeSelector:
   karpenter.sh/nodepool: cpu-linear-scan-reserved
