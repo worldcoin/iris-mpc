@@ -25,6 +25,8 @@ env:
   SMPC__SERVICE__SERVICE_NAME: "cpu-cell-b-2"
   SMPC__SERVICE__METRICS__PREFIX: "cpu-cell-b-2"
   SMPC__SERVER_COORDINATION__NODE_HOSTNAMES: '["pod-b.0.stage.hnsw.worldcoin.dev","pod-b.1.stage.hnsw.worldcoin.dev","0.0.0.0"]'
+  SMPC__QUANTUM_BOX_DECRYPTION_ENABLED: "true"
+  SMPC__QUANTUM_BOX_PRIVATE_KEY_REGION: eu-central-1
 startupProbe:
   failureThreshold: 420
 initContainer:
