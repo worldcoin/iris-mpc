@@ -14,17 +14,18 @@ tolerations:
     value: cpu-linear-scan-reserved
     effect: NoSchedule
 env:
+  SMPC__AWS__REGION: "eu-central-1"
   SMPC__SHARES_BUCKET_NAME: "wf-ampc-stage-sns-requests"
   SMPC__SHARES_BUCKET_REGION: "eu-central-1"
-  SMPC__CPU_CELL__DEPLOYMENT_ID: "12a4be1e-ce7f-4c1d-9c26-8bd7fdc85918"
-  SMPC__CPU_CELL__PEERS__SLOT: "a"
+  SMPC__CPU_CELL__DEPLOYMENT_ID: "5d655fd5-a7c8-4aab-bacd-5037c73c4096"
+  SMPC__CPU_CELL__PEERS__SLOT: "b"
   SMPC__CPU_CELL__PEERS__A: '["http://pod-a.0.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-a.1.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-a.2.stage.hnsw.worldcoin.dev:3090/handoff-status"]'
   SMPC__CPU_CELL__PEERS__B: '["http://pod-b.0.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-b.1.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-b.2.stage.hnsw.worldcoin.dev:3090/handoff-status"]'
-  SMPC__CPU_CELL__HANDOFF__SOURCE_DEPLOYMENT_ID: "9da95a68-86b1-4e8b-bfe0-903cd7b9e106"
-  SMPC__CPU_CELL__HANDOFF__SOURCE_STATUS_URLS: '["http://pod-b.0.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-b.1.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-b.2.stage.hnsw.worldcoin.dev:3000/handoff-status"]'
-  SMPC__SERVICE__SERVICE_NAME: "cpu-cell-a-0"
-  SMPC__SERVICE__METRICS__PREFIX: "cpu-cell-a-0"
-  SMPC__SERVER_COORDINATION__NODE_HOSTNAMES: '["0.0.0.0","pod-a.1.stage.hnsw.worldcoin.dev","pod-a.2.stage.hnsw.worldcoin.dev"]'
+  SMPC__CPU_CELL__HANDOFF__SOURCE_DEPLOYMENT_ID: "12a4be1e-ce7f-4c1d-9c26-8bd7fdc85918"
+  SMPC__CPU_CELL__HANDOFF__SOURCE_STATUS_URLS: '["http://pod-a.0.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-a.1.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-a.2.stage.hnsw.worldcoin.dev:3000/handoff-status"]'
+  SMPC__SERVICE__SERVICE_NAME: "cpu-cell-b-0"
+  SMPC__SERVICE__METRICS__PREFIX: "cpu-cell-b-0"
+  SMPC__SERVER_COORDINATION__NODE_HOSTNAMES: '["0.0.0.0","pod-b.1.stage.hnsw.worldcoin.dev","pod-b.2.stage.hnsw.worldcoin.dev"]'
   SMPC__QUANTUM_BOX_DECRYPTION_ENABLED: "true"
   SMPC__QUANTUM_BOX_PRIVATE_KEY_REGION: eu-central-1
 startupProbe:
@@ -34,7 +35,7 @@ initContainer:
     - name: PARTY_ID
       value: "0"
     - name: CELL_SLOT
-      value: "a"
+      value: "b"
     - name: POD_IP
       valueFrom:
         fieldRef:
