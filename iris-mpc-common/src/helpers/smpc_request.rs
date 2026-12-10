@@ -13,6 +13,9 @@ use serde_json::Value;
 use std::collections::HashMap;
 use thiserror::Error;
 
+/// HPKE context shared with the Oxide Quantum Box iris share sealer.
+const IRIS_SHARE_QUANTUM_BOX_INFO: &[u8] = b"worldcoin/iris-share/v1";
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct SQSMessage {
     #[serde(rename = "Type")]
@@ -304,9 +307,12 @@ pub fn decrypt_iris_share(
         .decode(share.as_bytes())
         .map_err(|_| SharesDecodingError::Base64DecodeError)?;
 
-    let decrypted =
-        ampc_server_utils::decryption::decrypt_binary_share_with_info(&share_bytes, key_pairs)
-            .map_err(SharesDecodingError::from)?;
+    let decrypted = ampc_server_utils::decryption::decrypt_binary_share_with_info(
+        &share_bytes,
+        key_pairs,
+        IRIS_SHARE_QUANTUM_BOX_INFO,
+    )
+    .map_err(SharesDecodingError::from)?;
 
     let json_string = String::from_utf8(decrypted.plaintext)
         .map_err(SharesDecodingError::DecodedShareParsingToUTF8Error)?;

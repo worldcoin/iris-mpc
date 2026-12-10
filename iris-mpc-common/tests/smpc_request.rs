@@ -18,6 +18,8 @@ mod tests {
         Mock, MockServer, ResponseTemplate,
     };
 
+    const IRIS_SHARE_QUANTUM_BOX_INFO: Option<&[u8]> = Some(b"worldcoin/iris-share/v1");
+
     const PREVIOUS_PUBLIC_KEY: &str = "1UY8lKlS7aVj5ZnorSfLIHlG3jg+L4ToVi4K+mLKqFQ=";
     const PREVIOUS_PRIVATE_KEY: &str = "X26wWfzP5fKMP7QMz0X3eZsEeF4NhJU92jT69wZg6x8=";
 
@@ -320,8 +322,12 @@ mod tests {
             dual_key_pairs([0x11; 32], Some([0x22; 32]));
 
         // 1. Quantum Box current key.
-        let qb_current_ct =
-            quantum_box::PublicKey::seal(&qb_current_pk, json_string.as_bytes(), None).unwrap();
+        let qb_current_ct = quantum_box::PublicKey::seal(
+            &qb_current_pk,
+            json_string.as_bytes(),
+            IRIS_SHARE_QUANTUM_BOX_INFO,
+        )
+        .unwrap();
         assert_eq!(
             decrypt_iris_share(STANDARD.encode(qb_current_ct), &key_pairs).unwrap(),
             iris_code_shares_json
@@ -331,7 +337,7 @@ mod tests {
         let qb_previous_ct = quantum_box::PublicKey::seal(
             qb_previous_pk.as_ref().unwrap(),
             json_string.as_bytes(),
-            None,
+            IRIS_SHARE_QUANTUM_BOX_INFO,
         )
         .unwrap();
         assert_eq!(
@@ -376,12 +382,26 @@ mod tests {
 
         // Wrong Quantum Box key -> QuantumBoxOpenError.
         let unrelated_pk = quantum_box::SecretKey::from_seed(&[0x99; 32]).public_key();
-        let wrong_qb_ct =
-            quantum_box::PublicKey::seal(&unrelated_pk, json_string.as_bytes(), None).unwrap();
+        let wrong_qb_ct = quantum_box::PublicKey::seal(
+            &unrelated_pk,
+            json_string.as_bytes(),
+            IRIS_SHARE_QUANTUM_BOX_INFO,
+        )
+        .unwrap();
         assert!(matches!(
             decrypt_iris_share(STANDARD.encode(&wrong_qb_ct), &key_pairs),
             Err(SharesDecodingError::QuantumBoxOpenError)
         ));
+
+        for wrong_info in [None, Some(b"worldcoin/iris-share/v2".as_slice())] {
+            let ct =
+                quantum_box::PublicKey::seal(&qb_current_pk, json_string.as_bytes(), wrong_info)
+                    .unwrap();
+            assert!(matches!(
+                decrypt_iris_share(STANDARD.encode(ct), &key_pairs),
+                Err(SharesDecodingError::QuantumBoxOpenError)
+            ));
+        }
 
         // Legacy ciphertext sealed with wrong ECDH key -> still SealedBoxOpenError.
         let unrelated_ecdh_pk = sealedbox::Keypair::generate().unwrap().public_key;
@@ -396,8 +416,12 @@ mod tests {
             CURRENT_PRIVATE_KEY.to_string(),
             PREVIOUS_PRIVATE_KEY.to_string(),
         );
-        let qb_ct =
-            quantum_box::PublicKey::seal(&qb_current_pk, json_string.as_bytes(), None).unwrap();
+        let qb_ct = quantum_box::PublicKey::seal(
+            &qb_current_pk,
+            json_string.as_bytes(),
+            IRIS_SHARE_QUANTUM_BOX_INFO,
+        )
+        .unwrap();
         assert!(matches!(
             decrypt_iris_share(STANDARD.encode(qb_ct), &legacy_only),
             Err(SharesDecodingError::SealedBoxOpenError)
@@ -405,8 +429,12 @@ mod tests {
 
         // Invalid UTF-8 inside valid Quantum Box ciphertext.
         let invalid_utf8 = vec![0, 159, 146, 150];
-        let invalid_utf8_ct =
-            quantum_box::PublicKey::seal(&qb_current_pk, &invalid_utf8, None).unwrap();
+        let invalid_utf8_ct = quantum_box::PublicKey::seal(
+            &qb_current_pk,
+            &invalid_utf8,
+            IRIS_SHARE_QUANTUM_BOX_INFO,
+        )
+        .unwrap();
         assert!(matches!(
             decrypt_iris_share(STANDARD.encode(invalid_utf8_ct), &key_pairs),
             Err(SharesDecodingError::DecodedShareParsingToUTF8Error(_))
@@ -414,7 +442,8 @@ mod tests {
 
         // Invalid JSON inside valid Quantum Box ciphertext.
         let invalid_json_ct =
-            quantum_box::PublicKey::seal(&qb_current_pk, b"not-json", None).unwrap();
+            quantum_box::PublicKey::seal(&qb_current_pk, b"not-json", IRIS_SHARE_QUANTUM_BOX_INFO)
+                .unwrap();
         assert!(matches!(
             decrypt_iris_share(STANDARD.encode(invalid_json_ct), &key_pairs),
             Err(SharesDecodingError::SerdeError(_))
