@@ -5,7 +5,7 @@ on:
     branches:
       - main
       - wojteksromek/pop-4523-stage-move-the-shares-bucket-from-eu
-      - elenagryaznova/pop-4635-quantum-box-share-decryption
+      - elenagryaznova/pop-4635-iris-share-context
   release:
     types:
       - published
