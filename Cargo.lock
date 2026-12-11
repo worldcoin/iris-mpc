@@ -108,7 +108,7 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 [[package]]
 name = "ampc-actor-utils"
 version = "0.1.0"
-source = "git+https://github.com/worldcoin/ampc-common.git?rev=72399c0e9a5bd5cb8628021ddbe431b3429f8c60#72399c0e9a5bd5cb8628021ddbe431b3429f8c60"
+source = "git+https://github.com/worldcoin/ampc-common.git?rev=b30f2248a270b54019f85e3763dc2a459a29661b#b30f2248a270b54019f85e3763dc2a459a29661b"
 dependencies = [
  "aes-prng",
  "ampc-secret-sharing",
@@ -142,7 +142,7 @@ dependencies = [
 [[package]]
 name = "ampc-anon-stats"
 version = "0.1.0"
-source = "git+https://github.com/worldcoin/ampc-common.git?rev=72399c0e9a5bd5cb8628021ddbe431b3429f8c60#72399c0e9a5bd5cb8628021ddbe431b3429f8c60"
+source = "git+https://github.com/worldcoin/ampc-common.git?rev=b30f2248a270b54019f85e3763dc2a459a29661b#b30f2248a270b54019f85e3763dc2a459a29661b"
 dependencies = [
  "ampc-actor-utils",
  "ampc-secret-sharing",
@@ -168,7 +168,7 @@ dependencies = [
 [[package]]
 name = "ampc-secret-sharing"
 version = "0.1.0"
-source = "git+https://github.com/worldcoin/ampc-common.git?rev=72399c0e9a5bd5cb8628021ddbe431b3429f8c60#72399c0e9a5bd5cb8628021ddbe431b3429f8c60"
+source = "git+https://github.com/worldcoin/ampc-common.git?rev=b30f2248a270b54019f85e3763dc2a459a29661b#b30f2248a270b54019f85e3763dc2a459a29661b"
 dependencies = [
  "aes-prng",
  "base64 0.22.1",
@@ -184,7 +184,7 @@ dependencies = [
 [[package]]
 name = "ampc-server-utils"
 version = "0.1.0"
-source = "git+https://github.com/worldcoin/ampc-common.git?rev=72399c0e9a5bd5cb8628021ddbe431b3429f8c60#72399c0e9a5bd5cb8628021ddbe431b3429f8c60"
+source = "git+https://github.com/worldcoin/ampc-common.git?rev=b30f2248a270b54019f85e3763dc2a459a29661b#b30f2248a270b54019f85e3763dc2a459a29661b"
 dependencies = [
  "alkali",
  "aws-sdk-secretsmanager",
