@@ -15,22 +15,21 @@ from urllib.request import Request, urlopen
 
 MAX_KEY_BYTES = 1024 * 1024
 PARTY_SLUGS = frozenset(("fau", "berkeley-university", "kaist-university"))
+QUANTUM_BOX_KEY_BYTES = 1216
 USER_AGENT = "Mozilla/5.0 (compatible; iris-mpc-key-check/1.0; +https://github.com/worldcoin/iris-mpc)"
 
 
-def parse_registry(registry):
-    if not isinstance(registry, dict) or not isinstance(registry.get("iris"), dict):
-        raise ValueError("Expected an object containing iris.parties")
-    parties = registry["iris"].get("parties")
+def parse_parties(parties, prefix, expected_bytes=32):
     if not isinstance(parties, list):
-        raise ValueError("iris.parties must be an array")
+        raise ValueError(f"{prefix} must be an array")
     if len(parties) != len(PARTY_SLUGS):
-        raise ValueError("iris.parties must contain exactly three parties")
+        raise ValueError(f"{prefix} must contain exactly three parties")
 
     locations = []
     slugs = set()
+    public_keys = set()
     for index, party in enumerate(parties):
-        label = f"iris.parties[{index}]"
+        label = f"{prefix}[{index}]"
         if not isinstance(party, dict):
             raise ValueError(f"{label} must be an object")
         slug = party.get("slu")
@@ -54,9 +53,10 @@ def parse_registry(registry):
             actual = hashlib.new(algorithm, key_data).hexdigest()
             if actual != digest.lower():
                 raise ValueError(f"Checksum mismatch: expected {algorithm}:{digest}, got {algorithm}:{actual}")
-            validate_public_key(key_data)
+            key_bytes = validate_public_key(key_data, expected_bytes=expected_bytes)
         except ValueError as error:
             raise ValueError(f"{label}.key_b64: {error}") from error
+        public_keys.add(key_bytes)
         urls = party.get("pub")
         if isinstance(urls, str):
             urls = [urls]
@@ -75,11 +75,29 @@ def parse_registry(registry):
             if "#" in url:
                 raise ValueError(f"{label}.pub URLs must not contain fragments")
             locations.append((slug, url, algorithm, digest.lower(), key_data))
+    return locations, public_keys
+
+
+def parse_registry(registry):
+    if not isinstance(registry, dict) or not isinstance(registry.get("iris"), dict):
+        raise ValueError("Expected an object containing iris.parties")
+    iris = registry["iris"]
+    locations, _ = parse_parties(iris.get("parties"), "iris.parties", expected_bytes=32)
+    if "quantum_box" in iris:
+        qb = iris["quantum_box"]
+        if not isinstance(qb, dict) or set(qb) != {"parties"}:
+            raise ValueError("iris.quantum_box must contain only parties")
+        qb_locations, qb_keys = parse_parties(
+            qb["parties"], "iris.quantum_box.parties", expected_bytes=QUANTUM_BOX_KEY_BYTES
+        )
+        if len(qb_keys) != len(PARTY_SLUGS):
+            raise ValueError("iris.quantum_box.parties must not reuse a public key")
+        locations.extend(qb_locations)
     return locations
 
 
-def validate_public_key(data):
-    """Match Oxide's base64::STANDARD decoder and 32-byte PublicKey::from_slice."""
+def validate_public_key(data, expected_bytes=32):
+    """Match Oxide's base64::STANDARD decoder and expected public key size."""
     try:
         decoded = base64.b64decode(data, validate=True)
     except binascii.Error as error:
@@ -89,8 +107,9 @@ def validate_public_key(data):
     # strip whitespace: Oxide decodes the original key without normalization.
     if base64.b64encode(decoded) != data:
         raise ValueError("Key must use canonical standard base64")
-    if len(decoded) != 32:
-        raise ValueError(f"Key must decode to exactly 32 bytes, got {len(decoded)}")
+    if len(decoded) != expected_bytes:
+        raise ValueError(f"Key must decode to exactly {expected_bytes} bytes, got {len(decoded)}")
+    return decoded
 
 
 def checkout_path(url, repository, repo_root):
