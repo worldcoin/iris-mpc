@@ -4,7 +4,7 @@ use super::{
     reconciliation::{CandidateReconciliation, ReconciliationContext, ReconciliationReport},
     rollout,
 };
-use ampc_server_utils::shutdown_handler::ShutdownHandler;
+use ampc_server_utils::{handoff::HandoffPeerIdentity, shutdown_handler::ShutdownHandler};
 use axum::{routing::get, Json, Router};
 use eyre::{ensure, eyre, Result, WrapErr};
 use iris_mpc_common::{
@@ -51,6 +51,18 @@ struct Status {
     completion: Option<drain::Report>,
     reconciliation: Option<ReconciliationReport>,
     error: Option<String>,
+}
+
+impl Status {
+    fn peer_identity(&self) -> HandoffPeerIdentity {
+        HandoffPeerIdentity {
+            protocol: self.protocol,
+            party_id: self.party_id,
+            deployment: self.deployment,
+            process: self.process,
+            common_config: self.common_config,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -327,15 +339,13 @@ impl Coordinator {
                 body.extend_from_slice(&chunk);
             }
             let status: Status = serde_json::from_slice(&body)?;
+            status.peer_identity().validate(PROTOCOL, party)?;
             ensure!(
-                status.protocol == PROTOCOL
-                    && status.party_id == party
-                    && (status.mode == mode
-                        || (mode == StartupMode::Candidate
-                            && status.mode == StartupMode::Active
-                            && status.completion.is_some()
-                            && status.reconciliation.is_some()))
-                    && !status.process.is_nil(),
+                status.mode == mode
+                    || (mode == StartupMode::Candidate
+                        && status.mode == StartupMode::Active
+                        && status.completion.is_some()
+                        && status.reconciliation.is_some()),
                 "incompatible handoff participant at party {party}"
             );
             reports.push(status);
@@ -343,19 +353,7 @@ impl Coordinator {
         let reports: [Status; 3] = reports
             .try_into()
             .map_err(|_| eyre!("missing handoff party"))?;
-        ensure!(
-            reports
-                .iter()
-                .all(|p| p.common_config == reports[0].common_config
-                    && p.deployment == reports[0].deployment),
-            "handoff cell configuration or deployment differs across parties"
-        );
-        ensure!(
-            reports[0].process != reports[1].process
-                && reports[0].process != reports[2].process
-                && reports[1].process != reports[2].process,
-            "handoff process identities are not distinct"
-        );
+        HandoffPeerIdentity::validate_cohort(&reports.each_ref().map(Status::peer_identity))?;
         Ok(reports)
     }
 
