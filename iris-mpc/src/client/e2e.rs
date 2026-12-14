@@ -17,9 +17,11 @@ use iris_mpc_common::helpers::{
         TRACE_ID_MESSAGE_ATTRIBUTE_NAME,
     },
     key_pair::download_public_key,
-    sha256::sha256_as_hex_string,
+    sha256::sha256_bytes,
     smpc_request::{SharesS3Object, UniquenessRequest, UNIQUENESS_MESSAGE_TYPE},
-    smpc_response::{create_message_type_attribute_map, UniquenessResult},
+    smpc_response::{
+        create_message_type_attribute_map, UniquenessResult, ERROR_FAILED_TO_PROCESS_IRIS_SHARES,
+    },
     sqs_s3_helper::upload_file_to_s3,
 };
 use rand::{rngs::StdRng, Rng, SeedableRng};
@@ -81,6 +83,10 @@ pub struct Opt {
 
     #[arg(long, env)]
     pub populate_file_data_limit: Option<usize>,
+
+    /// Replace the first random enrollment with one bad hash per party.
+    #[arg(long, conflicts_with = "data_from_file")]
+    pub test_hash_mismatch: bool,
 }
 
 /// The core client functionality is moved into an async function so it can be
@@ -108,6 +114,7 @@ pub struct E2EClient {
     batch_size: usize,
     data_from_file: Option<String>,
     populate_file_data_limit: Option<usize>,
+    hash_mismatch_id: Option<String>,
 
     // AWS clients
     s3_client: S3Client,
@@ -158,6 +165,7 @@ impl E2EClient {
             batch_size: opts.batch_size,
             data_from_file: opts.data_from_file,
             populate_file_data_limit: opts.populate_file_data_limit,
+            hash_mismatch_id: opts.test_hash_mismatch.then(|| Uuid::new_v4().to_string()),
 
             s3_client,
             sns_client,
@@ -274,11 +282,22 @@ impl E2EClient {
     }
 
     async fn run_e2e_test(&self) -> Result<()> {
+        let mut hash_mismatch_id = self.hash_mismatch_id.clone();
         let used_file_indices = Arc::new(Mutex::new(HashSet::new()));
         let used_response_indices = Arc::new(Mutex::new(HashSet::new()));
         for batch_idx in 0..self.n_batches {
             let mut handles = Vec::new();
             for _batch_query_idx in 0..self.batch_size {
+                if let Some(signup_id) = hash_mismatch_id.take() {
+                    let mut shares = generate_party_shares(StdRng::seed_from_u64(42));
+                    println!(
+                        "Sending enrollment with mismatched hashes for request id {signup_id}"
+                    );
+                    shares.signup_id = signup_id;
+                    self.send_enrollment_request(shares).await?;
+                    continue;
+                }
+
                 let expected_results = self.expected_results.clone();
                 let requests = self.requests.clone();
                 let responses = self.responses.clone();
@@ -395,8 +414,10 @@ impl E2EClient {
         let expected_results = self.expected_results.clone();
         let requests = self.requests.clone();
         let responses = self.responses.clone();
+        let hash_mismatch_id = self.hash_mismatch_id.clone();
 
         spawn(async move {
+            let mut rejected_by = HashSet::new();
             let total_messages = n_queries * 3;
             println!(
                 "Receiver thread started: expecting {} messages total",
@@ -437,10 +458,18 @@ impl E2EClient {
                         let tmp = expected_results.lock().await;
                         tmp.get(&result.signup_id).cloned()
                     };
-                    assert!(expected_result_option.is_some());
-                    let expected_result = expected_result_option.unwrap();
-
-                    if let Some(expected_result) = expected_result {
+                    if hash_mismatch_id.as_ref() == Some(&result.signup_id) {
+                        assert_eq!(result.error, Some(true));
+                        assert_eq!(
+                            result.error_reason.as_deref(),
+                            Some(ERROR_FAILED_TO_PROCESS_IRIS_SHARES)
+                        );
+                        assert!(!result.is_match);
+                        assert!(result.serial_id.is_none());
+                        assert!(rejected_by.insert(result.node_id));
+                    } else if let Some(expected_result) =
+                        expected_result_option.context("Unexpected signup ID")?
+                    {
                         // Existing entry
                         assert!(result.is_match);
                         assert!(result.matched_serial_ids.is_some());
@@ -471,6 +500,9 @@ impl E2EClient {
                 // throttle polling interval
                 sleep(RECEIVER_POLL_INTERVAL).await;
             }
+            if hash_mismatch_id.is_some() {
+                assert_eq!(rejected_by, HashSet::from([0, 1, 2]));
+            }
             eyre::Ok(())
         })
     }
@@ -484,7 +516,10 @@ impl E2EClient {
             let serialized_iris_codes_json =
                 to_string(&iris_code_shares_json).context("Failed to serialize iris shares")?;
 
-            let hash_string = sha256_as_hex_string(&serialized_iris_codes_json);
+            let mut hash = sha256_bytes(&serialized_iris_codes_json);
+            if self.hash_mismatch_id.as_ref() == Some(&party_shares.signup_id) {
+                hash[0] ^= 1;
+            }
 
             let mut encrypted_bytes =
                 vec![0; serialized_iris_codes_json.len() + sealedbox::OVERHEAD_LENGTH];
@@ -496,7 +531,7 @@ impl E2EClient {
             .wrap_err_with(|| format!("Failed to encrypt iris shares for party {i}"))?;
 
             iris_codes_shares_base64[i] = general_purpose::STANDARD.encode(&encrypted_bytes);
-            iris_shares_file_hashes[i] = hash_string;
+            iris_shares_file_hashes[i] = hex::encode(hash);
         }
 
         let shares_s3_object = SharesS3Object {
