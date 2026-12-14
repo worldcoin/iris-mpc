@@ -21,6 +21,7 @@ echo "All endpoints are healthy. Running now the client..."
 
 
 /bin/client \
+   --test-hash-mismatch \
    --request-topic-arn arn:aws:sns:$AWS_REGION:000000000000:iris-mpc-input.fifo \
    --requests-bucket-name wf-smpcv2-dev-sns-requests \
    --public-key-base-url "http://localstack:4566/wf-dev-public-keys" \
