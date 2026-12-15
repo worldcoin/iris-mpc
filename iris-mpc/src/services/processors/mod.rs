@@ -10,9 +10,9 @@ use iris_mpc_common::galois_engine::degree4::{
     preprocess_iris_message_shares, GaloisRingIrisCodeShare, GaloisRingTrimmedMaskCodeShare,
     GaloisShares,
 };
-use iris_mpc_common::helpers::key_pair::SharesEncryptionKeyPairs;
+use iris_mpc_common::helpers::key_pair::{SharesDecodingError, SharesEncryptionKeyPairs};
 use iris_mpc_common::helpers::smpc_request::{
-    decrypt_iris_share, get_iris_data_by_party_id, validate_iris_share, ReceiveRequestError,
+    decrypt_iris_share, get_iris_data_by_party_id, ReceiveRequestError,
 };
 use std::sync::Arc;
 use tokio::sync::Semaphore;
@@ -71,22 +71,16 @@ pub fn get_iris_shares_parse_task(
                 };
 
             let iris_message_share =
-                match decrypt_iris_share(share_b64, &shares_encryption_key_pairs) {
+                match decrypt_iris_share(share_b64, &shares_encryption_key_pairs, &hash) {
                     Ok(iris_data) => iris_data,
+                    Err(SharesDecodingError::HashMismatch) => {
+                        eyre::bail!("Failed to validate iris shares: hash mismatch");
+                    }
                     Err(e) => {
                         tracing::error!("Failed to decrypt iris shares: {:?}", e);
                         eyre::bail!("Failed to decrypt iris shares: {:?}", e);
                     }
                 };
-
-            match validate_iris_share(hash, iris_message_share.clone()) {
-                Ok(true) => {}
-                Ok(false) => eyre::bail!("Failed to validate iris shares: hash mismatch"),
-                Err(e) => {
-                    tracing::error!("Failed to validate iris shares: {:?}", e);
-                    eyre::bail!("Failed to validate iris shares: {:?}", e);
-                }
-            }
 
             let (left_code, left_mask, left_code_mirrored, left_mask_mirrored) =
                 decode_iris_message_shares(
