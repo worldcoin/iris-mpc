@@ -519,32 +519,15 @@ pub async fn process_job_result(
             }
         }
 
-        if config.db_backed_ingest {
-            let marked = store
-                .mark_ingested_requests_persisted_tx(&mut graph_tx.tx, &sqs_sequence_numbers)
-                .await?;
-            if marked != sqs_sequence_numbers.len() as u64 {
-                tracing::error!(
-                    "db-backed ingest: batch {} carried {} claimed sequence number(s) but marked {} persisted; claimed rows may be re-formed",
-                    batch_timings.batch_id,
-                    sqs_sequence_numbers.len(),
-                    marked
-                );
-                metrics::counter!("db_ingest_persist_mark_mismatch").increment(1);
-            } else {
-                tracing::info!(
-                    "db-backed ingest: marked {} ingested request(s) persisted for batch {}",
-                    marked,
-                    batch_timings.batch_id
-                );
-            }
-            metrics::counter!("db_ingest_rows_persisted").increment(marked);
-        }
-
-        // Commit transaction
-        let step_start = Instant::now();
-        graph_tx.tx.commit().await?;
-        metrics::histogram!("persist_commit_duration").record(step_start.elapsed().as_secs_f64());
+        commit_job_result(
+            graph_tx.tx,
+            store,
+            batch_timings.batch_id,
+            config
+                .db_backed_ingest
+                .then_some(sqs_sequence_numbers.as_slice()),
+        )
+        .await?;
         metrics::histogram!("persist_total_duration")
             .record(persist_total_start.elapsed().as_secs_f64());
 
@@ -703,12 +686,88 @@ pub async fn process_job_result(
     Ok(())
 }
 
+async fn commit_job_result(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    store: &Store,
+    batch_id: u64,
+    sequences: Option<&[String]>,
+) -> Result<()> {
+    if let Some(sequences) = sequences {
+        let marked = store
+            .mark_ingested_requests_persisted_tx(&mut tx, sequences)
+            .await?;
+        if marked != sequences.len() as u64 {
+            metrics::counter!("db_ingest_persist_mark_mismatch").increment(1);
+            bail!(
+                "db-backed ingest: batch {batch_id} marked {marked} of {} claimed requests persisted",
+                sequences.len()
+            );
+        }
+    }
+
+    let step_start = Instant::now();
+    tx.commit().await?;
+    metrics::histogram!("persist_commit_duration").record(step_start.elapsed().as_secs_f64());
+    if let Some(sequences) = sequences {
+        let marked = sequences.len() as u64;
+        metrics::counter!("db_ingest_rows_persisted").increment(marked);
+        tracing::info!(
+            "db-backed ingest: marked {marked} ingested request(s) persisted for batch {batch_id}"
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         linear_scan_count_at, linear_scan_one_indexed_nonempty_ids_at, one_indexed_ids_at,
     };
     use iris_mpc_cpu::execution::hawk_main::HawkSearchMode;
+
+    #[cfg(feature = "db_dependent")]
+    #[tokio::test]
+    async fn incomplete_ingest_marks_roll_back_job_result() -> eyre::Result<()> {
+        use iris_mpc_common::postgres::{run_migrations, AccessMode, PostgresClient};
+        use iris_mpc_store::{normalize_sns_sequence_number, test_utils, Store};
+
+        let schema = test_utils::temporary_name();
+        let db = PostgresClient::new(&test_utils::test_db_url()?, &schema, AccessMode::ReadWrite)
+            .await?;
+        run_migrations(&db.pool, false).await?;
+        let store = Store::new(&db).await?;
+        let sequences = [
+            normalize_sns_sequence_number("10")?,
+            normalize_sns_sequence_number("20")?,
+        ];
+        store.insert_ingested_request("10", "body", true).await?;
+        store
+            .mark_ingested_requests_consumed(&sequences[..1], 7)
+            .await?;
+
+        let iris = super::StoredIrisRef {
+            id: 1,
+            left_code: &[1],
+            left_mask: &[2],
+            right_code: &[3],
+            right_mask: &[4],
+        };
+        let mut tx = store.tx().await?;
+        store.insert_irises(&mut tx, &[iris]).await?;
+        let err = super::commit_job_result(tx, &store, 7, Some(&sequences))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("batch 7"));
+        assert_eq!(store.count_irises().await?, 0);
+        assert_eq!(store.completed_ingested_sequence_number().await?, None);
+
+        super::commit_job_result(store.tx().await?, &store, 7, Some(&sequences[..1])).await?;
+        assert_eq!(
+            store.completed_ingested_sequence_number().await?.as_ref(),
+            Some(&sequences[0])
+        );
+        test_utils::cleanup(&db, &schema).await
+    }
 
     #[test]
     fn hidden_partial_results_are_absent_instead_of_indexing_an_empty_outer_vector() {
