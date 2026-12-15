@@ -398,7 +398,7 @@ mod kernel {
     }
 }
 
-/// Per-thread AMX state for [`scan_group`].
+/// Per-thread AMX state for `scan_group`.
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
 pub struct AmxThread {
     acc: Box<Accumulators>,
@@ -553,7 +553,7 @@ unsafe impl Sync for Segment {}
 /// Records in AMX group layout, indexed by `serial_id - 1`, in segments of
 /// [`SEGMENT_RECORDS`] that are placed round-robin on the NUMA nodes.
 ///
-/// Each group has its own lock (see [`Segment`]), and the segment list is
+/// Each group has its own lock (see `Segment`), and the segment list is
 /// only locked exclusively to append a segment, so records of different
 /// groups are written in parallel. A slot holds the latest record written to
 /// it: callers order record updates with the scans that must not observe

@@ -722,7 +722,7 @@ where
     /// as a spawned task on the worker pool. `queries[b]` lists the queries
     /// of output buffer `b`, which holds their contributions one after the
     /// other, each identical to a separate
-    /// [`Self::full_rotation_dot_contributions`] call; only the worker-level
+    /// `Self::full_rotation_dot_contributions` call; only the worker-level
     /// target streaming is shared. The caller can drive the previous chunk's
     /// threshold rounds while this chunk's dot products compute, keeping the
     /// dot workers fed. This performs no network communication, so fusing and
