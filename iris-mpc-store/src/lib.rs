@@ -3,6 +3,10 @@ pub mod cpu_cell;
 pub mod loader;
 mod s3_importer;
 
+use ampc_server_utils::ingestion;
+pub use ampc_server_utils::ingestion::{
+    normalize_sns_sequence_number, IngestedRequest, SNS_SEQUENCE_NUMBER_WIDTH,
+};
 use bytemuck::cast_slice;
 use eyre::{ensure, eyre, Context, Result};
 use futures::{
@@ -28,7 +32,7 @@ pub use s3_importer::{
     fetch_and_parse_chunks, last_snapshot_timestamp, ObjectStore, S3Store, S3StoredIris,
 };
 use sha2::{Digest, Sha256};
-use sqlx::{types::Json, PgConnection, PgPool, Postgres, Row, Transaction};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::ops::DerefMut;
 
 /// Capability token for writing `version_id` verbatim: required by
@@ -55,36 +59,6 @@ impl<'t, 'c> ExplicitVersionToken<'t, 'c> {
     pub fn tx(&mut self) -> &mut Transaction<'c, Postgres> {
         &mut *self.tx
     }
-}
-
-pub const SNS_SEQUENCE_NUMBER_WIDTH: usize = 40;
-const INGEST_STATE_DOMAIN: &str = "db_ingest";
-const COMPLETED_SEQUENCE_NUMBER_KEY: &str = "completed_sequence_number";
-
-#[derive(sqlx::FromRow, Debug, Clone, PartialEq, Eq)]
-pub struct IngestedRequest {
-    pub sequence_number: String,
-    pub message_body: String,
-}
-
-pub fn normalize_sns_sequence_number(sequence_number: &str) -> Result<String> {
-    let parsed = sequence_number.parse::<u128>()?;
-    Ok(format!(
-        "{parsed:0width$}",
-        width = SNS_SEQUENCE_NUMBER_WIDTH
-    ))
-}
-
-fn validate_completed_sequence_number(sequence_number: Option<String>) -> Result<Option<String>> {
-    if let Some(sequence_number) = &sequence_number {
-        ensure!(
-            normalize_sns_sequence_number(sequence_number)
-                .wrap_err("invalid ingested request completion watermark")?
-                == *sequence_number,
-            "ingested request completion watermark is not normalized"
-        );
-    }
-    Ok(sequence_number)
 }
 
 /// The unified type that can hold either DB or S3 variants.
@@ -810,100 +784,30 @@ WHERE id = $1;
         message_body: &str,
         is_valid: bool,
     ) -> Result<bool> {
-        let normalized_sequence_number = normalize_sns_sequence_number(sequence_number)?;
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
         tokio::time::timeout_at(deadline, async {
             let mut tx = self.tx().await?;
             Self::set_statement_deadline(tx.deref_mut(), deadline, true).await?;
-            let Json(completed): Json<Option<String>> = sqlx::query_scalar(
-                r#"
-                SELECT "value" FROM persistent_state
-                WHERE domain = $1 AND "key" = $2
-                FOR SHARE
-                "#,
+            let inserted = ingestion::insert_ingested_request_tx(
+                &mut tx,
+                sequence_number,
+                message_body,
+                is_valid,
             )
-            .bind(INGEST_STATE_DOMAIN)
-            .bind(COMPLETED_SEQUENCE_NUMBER_KEY)
-            .fetch_one(tx.deref_mut())
-            .await
-            .wrap_err("failed to lock ingested request completion watermark for admission")?;
-            let completed = validate_completed_sequence_number(completed)?;
-            if let Some(completed) = completed
-                .as_deref()
-                .filter(|completed| normalized_sequence_number.as_str() <= *completed)
-            {
-                let retained: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM ingested_requests WHERE sequence_number = $1)",
-                )
-                .bind(&normalized_sequence_number)
-                .fetch_one(tx.deref_mut())
-                .await?;
-                ensure!(
-                    retained,
-                    "cannot admit absent ingested request {normalized_sequence_number} at or below completed watermark {}; leave the SQS message unacknowledged and investigate replay or ordering",
-                    completed
-                );
-                tx.commit().await?;
-                return Ok(false);
-            }
-            let result = sqlx::query(
-                r#"
-                INSERT INTO ingested_requests (sequence_number, message_body, is_valid)
-                VALUES ($1, $2, $3)
-                ON CONFLICT (sequence_number) DO NOTHING
-                "#,
-            )
-            .bind(normalized_sequence_number)
-            .bind(message_body)
-            .bind(is_valid)
-            .execute(tx.deref_mut())
             .await?;
             tx.commit().await?;
-            Ok(result.rows_affected() == 1)
+            Ok(inserted)
         })
         .await
         .wrap_err("ingested request admission deadline exceeded")?
     }
 
-    // Pending = unclaimed AND unpersisted. The persisted_at guard narrows a
-    // dual-consumer window (rolling-deploy pod overlap): a new pod's boot
-    // recovery can release a claim that an old pod's in-flight results tx then
-    // persist-marks — without the guard such a row would be re-formed and
-    // re-processed despite its results being committed. The claim CAS below
-    // carries the same guard so the loser of the residual race (persist
-    // landing between this SELECT and the claim) fails loud instead of
-    // claiming an already-persisted row.
     pub async fn count_pending_ingested_requests(&self) -> Result<i64> {
-        let count: (i64,) = sqlx::query_as(
-            r#"
-            SELECT COUNT(*)
-            FROM ingested_requests
-            WHERE consumed_batch_id IS NULL
-              AND persisted_at IS NULL
-              AND is_valid IS NOT FALSE
-            "#,
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(count.0)
+        ingestion::count_pending_ingested_requests(&self.pool).await
     }
 
     pub async fn pending_ingested_requests(&self, limit: u32) -> Result<Vec<IngestedRequest>> {
-        let rows = sqlx::query_as::<_, IngestedRequest>(
-            r#"
-            SELECT sequence_number, message_body
-            FROM ingested_requests
-            WHERE consumed_batch_id IS NULL
-              AND persisted_at IS NULL
-              AND is_valid IS NOT FALSE
-            ORDER BY sequence_number
-            LIMIT $1
-            "#,
-        )
-        .bind(limit as i64)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows)
+        ingestion::pending_ingested_requests(&self.pool, limit).await
     }
 
     pub async fn mark_ingested_requests_consumed(
@@ -911,33 +815,7 @@ WHERE id = $1;
         sequence_numbers: &[String],
         batch_id: u64,
     ) -> Result<()> {
-        if sequence_numbers.is_empty() {
-            return Ok(());
-        }
-
-        let result = sqlx::query(
-            r#"
-            UPDATE ingested_requests
-            SET consumed_batch_id = $1
-            WHERE sequence_number = ANY($2::text[])
-              AND consumed_batch_id IS NULL
-              AND persisted_at IS NULL
-            "#,
-        )
-        .bind(batch_id as i64)
-        .bind(sequence_numbers)
-        .execute(&self.pool)
-        .await?;
-
-        if result.rows_affected() != sequence_numbers.len() as u64 {
-            return Err(eyre!(
-                "marked {} ingested request rows consumed, expected {}",
-                result.rows_affected(),
-                sequence_numbers.len()
-            ));
-        }
-
-        Ok(())
+        ingestion::mark_ingested_requests_consumed(&self.pool, sequence_numbers, batch_id).await
     }
 
     /// Marks the given claimed rows as persisted, on the caller's transaction,
@@ -950,57 +828,12 @@ WHERE id = $1;
         tx: &mut Transaction<'_, Postgres>,
         sequence_numbers: &[String],
     ) -> Result<u64> {
-        if sequence_numbers.is_empty() {
-            return Ok(0);
-        }
-
-        for sequence_number in sequence_numbers {
-            ensure!(
-                normalize_sns_sequence_number(sequence_number)
-                    .wrap_err("invalid ingested request sequence number")?
-                    == *sequence_number,
-                "ingested request sequence number is not normalized"
-            );
-        }
-        let completed = Self::lock_completed_ingested_sequence_number_tx(tx).await?;
-
-        let persisted: Vec<String> = sqlx::query_scalar(
-            r#"
-            UPDATE ingested_requests
-            SET persisted_at = now()
-            WHERE sequence_number = ANY($1::text[])
-              AND persisted_at IS NULL
-            RETURNING sequence_number
-            "#,
-        )
-        .bind(sequence_numbers)
-        .fetch_all(tx.deref_mut())
-        .await?;
-
-        Self::advance_completed_ingested_sequence_number_tx(
-            tx,
-            completed.as_deref(),
-            persisted.iter().max().map(String::as_str),
-        )
-        .await?;
-
-        Ok(persisted.len() as u64)
+        ingestion::mark_ingested_requests_persisted_tx(tx, sequence_numbers).await
     }
 
     /// Highest durably completed sequence, independent of retained journal rows.
     pub async fn completed_ingested_sequence_number(&self) -> Result<Option<String>> {
-        let Json(completed): Json<Option<String>> = sqlx::query_scalar(
-            r#"
-            SELECT "value" FROM persistent_state
-            WHERE domain = $1 AND "key" = $2
-            "#,
-        )
-        .bind(INGEST_STATE_DOMAIN)
-        .bind(COMPLETED_SEQUENCE_NUMBER_KEY)
-        .fetch_one(&self.pool)
-        .await
-        .wrap_err("failed to read ingested request completion watermark")?;
-        validate_completed_sequence_number(completed)
+        ingestion::completed_ingested_sequence_number(&self.pool).await
     }
 
     /// Read durable progress after drain has settled all writers, rejecting any
@@ -1023,64 +856,7 @@ WHERE id = $1;
 
     /// Reconcile writes from older processes before advertising startup progress.
     pub async fn reconcile_completed_ingested_sequence_number(&self) -> Result<Option<String>> {
-        let mut tx = self.tx().await?;
-        let completed = Self::lock_completed_ingested_sequence_number_tx(&mut tx).await?;
-        let retained: (Option<String>,) = sqlx::query_as(
-            "SELECT MAX(sequence_number) FROM ingested_requests WHERE persisted_at IS NOT NULL",
-        )
-        .fetch_one(tx.deref_mut())
-        .await?;
-        let retained = validate_completed_sequence_number(retained.0)?;
-        let reconciled = completed.clone().max(retained);
-        Self::advance_completed_ingested_sequence_number_tx(
-            &mut tx,
-            completed.as_deref(),
-            reconciled.as_deref(),
-        )
-        .await?;
-        tx.commit().await?;
-        Ok(reconciled)
-    }
-
-    async fn lock_completed_ingested_sequence_number_tx(
-        tx: &mut Transaction<'_, Postgres>,
-    ) -> Result<Option<String>> {
-        let Json(completed): Json<Option<String>> = sqlx::query_scalar(
-            r#"
-            SELECT "value" FROM persistent_state
-            WHERE domain = $1 AND "key" = $2
-            FOR UPDATE
-            "#,
-        )
-        .bind(INGEST_STATE_DOMAIN)
-        .bind(COMPLETED_SEQUENCE_NUMBER_KEY)
-        .fetch_one(tx.deref_mut())
-        .await
-        .wrap_err("failed to lock ingested request completion watermark")?;
-        validate_completed_sequence_number(completed)
-    }
-
-    async fn advance_completed_ingested_sequence_number_tx(
-        tx: &mut Transaction<'_, Postgres>,
-        completed: Option<&str>,
-        candidate: Option<&str>,
-    ) -> Result<()> {
-        if let Some(candidate) = candidate {
-            if completed.is_none_or(|completed| candidate > completed) {
-                sqlx::query(
-                    r#"
-                    UPDATE persistent_state SET "value" = $1
-                    WHERE domain = $2 AND "key" = $3
-                    "#,
-                )
-                .bind(Json(candidate))
-                .bind(INGEST_STATE_DOMAIN)
-                .bind(COMPLETED_SEQUENCE_NUMBER_KEY)
-                .execute(tx.deref_mut())
-                .await?;
-            }
-        }
-        Ok(())
+        ingestion::reconcile_completed_ingested_sequence_number(&self.pool).await
     }
 
     /// Highest persisted sequence still retained in the journal. Durable progress
@@ -1154,45 +930,14 @@ WHERE id = $1;
         tx: &mut Transaction<'_, Postgres>,
         frontier: &str,
     ) -> Result<u64> {
-        validate_completed_sequence_number(Some(frontier.to_owned()))?;
-        let completed = Self::lock_completed_ingested_sequence_number_tx(tx).await?;
-        let result = sqlx::query(
-            r#"
-            UPDATE ingested_requests
-            SET persisted_at = now()
-            WHERE sequence_number <= $1
-              AND persisted_at IS NULL
-            "#,
-        )
-        .bind(frontier)
-        .execute(tx.deref_mut())
-        .await?;
-        Self::advance_completed_ingested_sequence_number_tx(
-            tx,
-            completed.as_deref(),
-            Some(frontier),
-        )
-        .await?;
-
-        Ok(result.rows_affected())
+        ingestion::mark_ingested_requests_persisted_up_to_tx(tx, frontier).await
     }
 
     /// Releases claims that were never persisted (crash/restart recovery). Batch ids
     /// restart at 1 on boot, so a claim without a persist mark can never be trusted.
     /// Returns rows affected.
     pub async fn reset_unpersisted_ingested_claims(&self) -> Result<u64> {
-        let result = sqlx::query(
-            r#"
-            UPDATE ingested_requests
-            SET consumed_batch_id = NULL
-            WHERE consumed_batch_id IS NOT NULL
-              AND persisted_at IS NULL
-            "#,
-        )
-        .execute(&self.pool)
-        .await?;
-
-        Ok(result.rows_affected())
+        ingestion::reset_unpersisted_ingested_claims(&self.pool).await
     }
 
     pub async fn insert_modification(
@@ -2297,7 +2042,12 @@ pub mod tests {
         run_migrations(&client.pool, false).await?;
         let store = Store::new(&client).await?;
         let mut completion = store.tx().await?;
-        Store::lock_completed_ingested_sequence_number_tx(&mut completion).await?;
+        store
+            .mark_ingested_requests_persisted_up_to_tx(
+                &mut completion,
+                &normalize_sns_sequence_number("1")?,
+            )
+            .await?;
         let completion_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(completion.deref_mut())
             .await?;
@@ -2350,7 +2100,12 @@ pub mod tests {
                 .fetch_one(&pool)
                 .await?;
         let mut completion = client.pool.begin().await?;
-        Store::lock_completed_ingested_sequence_number_tx(&mut completion).await?;
+        store
+            .mark_ingested_requests_persisted_up_to_tx(
+                &mut completion,
+                &normalize_sns_sequence_number("1")?,
+            )
+            .await?;
         let error = tokio::time::timeout(
             Duration::from_secs(5),
             store.insert_ingested_request("10", "body", true),
