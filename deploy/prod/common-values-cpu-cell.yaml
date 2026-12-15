@@ -1,5 +1,5 @@
 replicaCount: 1
-image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:c504b7b3396593748c0d7b92be2aaba6e47d2f62@sha256:e85f2eef94f73a64824c4e4c5e08256290b5474dd9539bab621546fd1c7457fb"
+image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:v0.33.2@sha256:e85f2eef94f73a64824c4e4c5e08256290b5474dd9539bab621546fd1c7457fb"
 
 strategy:
   type: RollingUpdate
