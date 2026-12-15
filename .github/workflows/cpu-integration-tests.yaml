@@ -32,6 +32,11 @@ jobs:
               - Dockerfile*
               - Cargo.lock
               - Cargo.toml
+              - .test.env
+              - .test.linear-scan*.env
+              - docker-compose.dev.yaml
+              - docker-compose.linear-scan.yaml
+              - docker-compose.test.linear-scan.yaml
               - deny.toml
               - rust-toolchain.toml
               - iris-*/**
@@ -74,10 +79,10 @@ jobs:
         uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83
         with:
           context: .
-          file: Dockerfile.dev.hawk
+          file: Dockerfile.dev.linear-scan
           platforms: linux/amd64
           load: true
-          tags: hawk-server-local-build:latest
+          tags: linear-scan-server-local-build:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -89,9 +94,9 @@ jobs:
           COMPOSE_PROGRESS: plain          # no fancy TTY bars
           COMPOSE_HTTP_TIMEOUT: 600        # bump timeout
         with:
-          compose-file: "./docker-compose.test.yaml"
+          compose-file: "./docker-compose.test.linear-scan.yaml"
 
       - name: Execute tests in the running services
         if: steps.changed-files-yaml.outputs.src_any_changed == 'true'
         run: |
-          docker compose -f docker-compose.test.yaml exec iris_mpc_client "./run-client-docker.sh"
+          docker compose -f docker-compose.test.linear-scan.yaml exec iris_mpc_linear_scan_client "./run-client-docker.sh"

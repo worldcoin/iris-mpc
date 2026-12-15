@@ -7,8 +7,8 @@ mod tests {
         key_pair::{QuantumBoxKeyPairs, SharesDecodingError, SharesEncryptionKeyPairs},
         sha256::sha256_as_hex_string,
         smpc_request::{
-            decrypt_iris_share, get_iris_data_by_party_id, validate_iris_share, IrisCodeSharesJSON,
-            ReAuthRequest, UniquenessRequest,
+            decrypt_iris_share, get_iris_data_by_party_id, IrisCodeSharesJSON, ReAuthRequest,
+            UniquenessRequest,
         },
     };
     use serde_json::json;
@@ -154,14 +154,15 @@ mod tests {
             sealedbox::PublicKey::try_from(decoded_public_key.as_slice()).unwrap();
 
         // convert iris code to JSON string, sealbox and encode as BASE64
-        let json_string = serde_json::to_string(&iris_codes_json).unwrap();
+        let json_string = serde_json::to_string_pretty(&iris_codes_json).unwrap();
         let sealed_box = seal(json_string.as_bytes(), &shares_encryption_public_key);
         let encoded_share = STANDARD.encode(sealed_box);
 
         // A current-key success must not depend on a fallback key being present.
         let key_pair = get_key_pairs(CURRENT_PRIVATE_KEY.to_string(), String::new());
 
-        let result = decrypt_iris_share(encoded_share, &key_pair);
+        let hash = sha256_as_hex_string(&json_string);
+        let result = decrypt_iris_share(encoded_share, &key_pair, &hash);
 
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), iris_codes_json);
@@ -197,7 +198,8 @@ mod tests {
 
         // Decrypt the share. It will succeed, by first attempting to use the current
         // private key (failing), and then the previous private key (succeeding)
-        let result = decrypt_iris_share(encoded_share, &key_pair);
+        let hash = sha256_as_hex_string(&json_string);
+        let result = decrypt_iris_share(encoded_share, &key_pair, &hash);
 
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), iris_code_shares_json);
@@ -222,7 +224,8 @@ mod tests {
         // Decrypt the share. It will fail: it will attempt to decrypt using the current
         // key, but the share was encrypted using the previous key. The previous
         // key does not exist, so it will return a sealed box open error
-        let result = decrypt_iris_share(encoded_share, &key_pair);
+        let hash = sha256_as_hex_string(&json_string);
+        let result = decrypt_iris_share(encoded_share, &key_pair, &hash);
         assert!(matches!(
             result,
             Err(SharesDecodingError::SealedBoxOpenError)
@@ -237,7 +240,7 @@ mod tests {
             CURRENT_PRIVATE_KEY.to_string(),
         );
 
-        let result = decrypt_iris_share(invalid_base64.to_string(), &key_pair);
+        let result = decrypt_iris_share(invalid_base64.to_string(), &key_pair, "");
 
         assert!(matches!(
             result,
@@ -260,7 +263,8 @@ mod tests {
             CURRENT_PRIVATE_KEY.to_string(),
         );
 
-        let result = decrypt_iris_share(encoded_share, &key_pair);
+        let hash = sha256_as_hex_string(&invalid_utf8);
+        let result = decrypt_iris_share(encoded_share, &key_pair, &hash);
 
         assert!(matches!(
             result,
@@ -283,7 +287,13 @@ mod tests {
             CURRENT_PRIVATE_KEY.to_string(),
         );
 
-        let result = decrypt_iris_share(encoded_share, &key_pair);
+        assert!(matches!(
+            decrypt_iris_share(encoded_share.clone(), &key_pair, "incorrect_hash"),
+            Err(SharesDecodingError::HashMismatch)
+        ));
+
+        let hash = sha256_as_hex_string(invalid_json);
+        let result = decrypt_iris_share(encoded_share, &key_pair, &hash);
 
         assert!(matches!(result, Err(SharesDecodingError::SerdeError(_))));
     }
@@ -318,6 +328,7 @@ mod tests {
     async fn test_decrypt_iris_share_quantum_box_current_and_previous_alongside_legacy() {
         let iris_code_shares_json = mock_iris_code_shares_json();
         let json_string = serde_json::to_string(&iris_code_shares_json).unwrap();
+        let hash = sha256_as_hex_string(&json_string);
         let (key_pairs, qb_current_pk, qb_previous_pk) =
             dual_key_pairs([0x11; 32], Some([0x22; 32]));
 
@@ -329,7 +340,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            decrypt_iris_share(STANDARD.encode(qb_current_ct), &key_pairs).unwrap(),
+            decrypt_iris_share(STANDARD.encode(qb_current_ct), &key_pairs, &hash).unwrap(),
             iris_code_shares_json
         );
 
@@ -341,7 +352,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            decrypt_iris_share(STANDARD.encode(qb_previous_ct), &key_pairs).unwrap(),
+            decrypt_iris_share(STANDARD.encode(qb_previous_ct), &key_pairs, &hash).unwrap(),
             iris_code_shares_json
         );
 
@@ -355,7 +366,7 @@ mod tests {
         .unwrap();
         let ecdh_current_ct = seal(json_string.as_bytes(), &ecdh_current_pk);
         assert_eq!(
-            decrypt_iris_share(STANDARD.encode(ecdh_current_ct), &key_pairs).unwrap(),
+            decrypt_iris_share(STANDARD.encode(ecdh_current_ct), &key_pairs, &hash).unwrap(),
             iris_code_shares_json
         );
 
@@ -369,7 +380,7 @@ mod tests {
         .unwrap();
         let ecdh_previous_ct = seal(json_string.as_bytes(), &ecdh_previous_pk);
         assert_eq!(
-            decrypt_iris_share(STANDARD.encode(ecdh_previous_ct), &key_pairs).unwrap(),
+            decrypt_iris_share(STANDARD.encode(ecdh_previous_ct), &key_pairs, &hash).unwrap(),
             iris_code_shares_json
         );
     }
@@ -378,6 +389,7 @@ mod tests {
     async fn test_decrypt_iris_share_quantum_box_error_cases() {
         let iris_code_shares_json = mock_iris_code_shares_json();
         let json_string = serde_json::to_string(&iris_code_shares_json).unwrap();
+        let hash = sha256_as_hex_string(&json_string);
         let (key_pairs, qb_current_pk, _) = dual_key_pairs([0x33; 32], None);
 
         // Wrong Quantum Box key -> QuantumBoxOpenError.
@@ -389,7 +401,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            decrypt_iris_share(STANDARD.encode(&wrong_qb_ct), &key_pairs),
+            decrypt_iris_share(STANDARD.encode(&wrong_qb_ct), &key_pairs, &hash),
             Err(SharesDecodingError::QuantumBoxOpenError)
         ));
 
@@ -398,7 +410,7 @@ mod tests {
                 quantum_box::PublicKey::seal(&qb_current_pk, json_string.as_bytes(), wrong_info)
                     .unwrap();
             assert!(matches!(
-                decrypt_iris_share(STANDARD.encode(ct), &key_pairs),
+                decrypt_iris_share(STANDARD.encode(ct), &key_pairs, &hash),
                 Err(SharesDecodingError::QuantumBoxOpenError)
             ));
         }
@@ -407,7 +419,7 @@ mod tests {
         let unrelated_ecdh_pk = sealedbox::Keypair::generate().unwrap().public_key;
         let wrong_ecdh_ct = seal(json_string.as_bytes(), &unrelated_ecdh_pk);
         assert!(matches!(
-            decrypt_iris_share(STANDARD.encode(wrong_ecdh_ct), &key_pairs),
+            decrypt_iris_share(STANDARD.encode(wrong_ecdh_ct), &key_pairs, &hash),
             Err(SharesDecodingError::SealedBoxOpenError)
         ));
 
@@ -423,7 +435,7 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            decrypt_iris_share(STANDARD.encode(qb_ct), &legacy_only),
+            decrypt_iris_share(STANDARD.encode(qb_ct), &legacy_only, &hash),
             Err(SharesDecodingError::SealedBoxOpenError)
         ));
 
@@ -436,42 +448,27 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(
-            decrypt_iris_share(STANDARD.encode(invalid_utf8_ct), &key_pairs),
+            decrypt_iris_share(
+                STANDARD.encode(invalid_utf8_ct),
+                &key_pairs,
+                &sha256_as_hex_string(&invalid_utf8)
+            ),
             Err(SharesDecodingError::DecodedShareParsingToUTF8Error(_))
         ));
 
         // Invalid JSON inside valid Quantum Box ciphertext.
+        let invalid_json = b"not-json";
         let invalid_json_ct =
-            quantum_box::PublicKey::seal(&qb_current_pk, b"not-json", IRIS_SHARE_QUANTUM_BOX_INFO)
+            quantum_box::PublicKey::seal(&qb_current_pk, invalid_json, IRIS_SHARE_QUANTUM_BOX_INFO)
                 .unwrap();
         assert!(matches!(
-            decrypt_iris_share(STANDARD.encode(invalid_json_ct), &key_pairs),
+            decrypt_iris_share(
+                STANDARD.encode(invalid_json_ct),
+                &key_pairs,
+                &sha256_as_hex_string(invalid_json)
+            ),
             Err(SharesDecodingError::SerdeError(_))
         ));
-    }
-
-    #[tokio::test]
-    async fn test_validate_iris_share() {
-        let mock_iris_code_shares_json = mock_iris_code_shares_json();
-        let mock_serialized_iris = serde_json::to_string(&mock_iris_code_shares_json).unwrap();
-        let mock_hash = sha256_as_hex_string(mock_serialized_iris.into_bytes());
-
-        let is_valid = validate_iris_share(mock_hash, mock_iris_code_shares_json).unwrap();
-
-        assert!(is_valid, "The iris share should be valid");
-    }
-
-    #[tokio::test]
-    async fn test_validate_iris_share_invalid() {
-        // Arrange
-        let mock_iris_code_shares_json = mock_iris_code_shares_json();
-        let incorrect_hash = "incorrect_hash_value".to_string();
-
-        // Act
-        let is_valid = validate_iris_share(incorrect_hash, mock_iris_code_shares_json).unwrap();
-
-        // Assert
-        assert!(!is_valid, "The iris share should be invalid");
     }
 
     #[cfg(all(test, feature = "explicit-sns-batching"))]
