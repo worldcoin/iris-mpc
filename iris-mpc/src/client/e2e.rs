@@ -512,7 +512,9 @@ impl E2EClient {
         let mut iris_codes_shares_base64: [String; 3] = Default::default();
 
         for i in 0..3 {
-            let iris_code_shares_json = party_shares.party(i);
+            // The Orb serializes share JSON with sorted keys.
+            let mut iris_code_shares_json = serde_json::to_value(party_shares.party(i))?;
+            iris_code_shares_json.sort_all_objects();
             let serialized_iris_codes_json =
                 to_string(&iris_code_shares_json).context("Failed to serialize iris shares")?;
 
