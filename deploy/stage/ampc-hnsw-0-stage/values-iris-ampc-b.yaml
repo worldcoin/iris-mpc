@@ -4,7 +4,7 @@ strategy:
   rollingUpdate:
     maxSurge: 1
     maxUnavailable: 0
-image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:b5db8b96e90e513d4abd3d9264cf6077a5a3970e@sha256:d6e400bffcfd6aa607248b6fcb50c1f96652d85f869d4184d76a258a15cc21ff"
+image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:160cf047f56d9ec15ffb9b8267bbfaf01697fb0f@sha256:6d1fdcdb330e2bee02648a832b7b2d8e6b4b9030589393cd89fc37df4c49711d"
 nodeSelector:
   karpenter.sh/nodepool: cpu-linear-scan-reserved
   karpenter.sh/capacity-type: reserved
@@ -14,17 +14,20 @@ tolerations:
     value: cpu-linear-scan-reserved
     effect: NoSchedule
 env:
+  SMPC__AWS__REGION: "eu-central-1"
   SMPC__SHARES_BUCKET_NAME: "wf-ampc-stage-sns-requests"
   SMPC__SHARES_BUCKET_REGION: "eu-central-1"
-  SMPC__CPU_CELL__DEPLOYMENT_ID: "9da95a68-86b1-4e8b-bfe0-903cd7b9e106"
-  SMPC__CPU_CELL__PEERS__SLOT: "b"
+  SMPC__CPU_CELL__DEPLOYMENT_ID: "35bbf0cb-7bd7-4af0-9bc5-f6e414202591"
+  SMPC__CPU_CELL__PEERS__SLOT: "a"
   SMPC__CPU_CELL__PEERS__A: '["http://pod-a.0.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-a.1.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-a.2.stage.hnsw.worldcoin.dev:3090/handoff-status"]'
   SMPC__CPU_CELL__PEERS__B: '["http://pod-b.0.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-b.1.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-b.2.stage.hnsw.worldcoin.dev:3090/handoff-status"]'
-  SMPC__CPU_CELL__HANDOFF__SOURCE_DEPLOYMENT_ID: "367d7d35-851a-4401-89a1-84f84a2f5d36"
-  SMPC__CPU_CELL__HANDOFF__SOURCE_STATUS_URLS: '["http://pod-a.0.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-a.1.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-a.2.stage.hnsw.worldcoin.dev:3000/handoff-status"]'
-  SMPC__SERVICE__SERVICE_NAME: "cpu-cell-b-0"
-  SMPC__SERVICE__METRICS__PREFIX: "cpu-cell-b-0"
-  SMPC__SERVER_COORDINATION__NODE_HOSTNAMES: '["0.0.0.0","pod-b.1.stage.hnsw.worldcoin.dev","pod-b.2.stage.hnsw.worldcoin.dev"]'
+  SMPC__CPU_CELL__HANDOFF__SOURCE_DEPLOYMENT_ID: "5d655fd5-a7c8-4aab-bacd-5037c73c4096"
+  SMPC__CPU_CELL__HANDOFF__SOURCE_STATUS_URLS: '["http://pod-b.0.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-b.1.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-b.2.stage.hnsw.worldcoin.dev:3000/handoff-status"]'
+  SMPC__SERVICE__SERVICE_NAME: "cpu-cell-a-0"
+  SMPC__SERVICE__METRICS__PREFIX: "cpu-cell-a-0"
+  SMPC__SERVER_COORDINATION__NODE_HOSTNAMES: '["0.0.0.0","pod-a.1.stage.hnsw.worldcoin.dev","pod-a.2.stage.hnsw.worldcoin.dev"]'
+  SMPC__QUANTUM_BOX_DECRYPTION_ENABLED: "true"
+  SMPC__QUANTUM_BOX_PRIVATE_KEY_REGION: eu-central-1
 startupProbe:
   failureThreshold: 420
 initContainer:
@@ -32,7 +35,7 @@ initContainer:
     - name: PARTY_ID
       value: "0"
     - name: CELL_SLOT
-      value: "b"
+      value: "a"
     - name: POD_IP
       valueFrom:
         fieldRef:

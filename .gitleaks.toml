@@ -9,4 +9,8 @@ description = "Public share-encryption keys embedded in the registries"
 condition = "AND"
 paths = ['''^keys(-staging)?\.json$''']
 regexTarget = "line"
-regexes = ['''^\s*"key_b64"\s*:\s*"[A-Za-z0-9+/]{43}="\s*,?\s*$''']
+regexes = [
+    '''^\s*"key_b64"\s*:\s*"[A-Za-z0-9+/]{43}="\s*,?\s*$''',
+    # 1216-byte public key = 1622 base64 chars + "==" (split to stay within RE2's {1000} repeat cap)
+    '''^\s*"quantum_box_key_b64"\s*:\s*"[A-Za-z0-9+/]{1000}[A-Za-z0-9+/]{622}=="\s*,?\s*$''',
+]

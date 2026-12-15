@@ -1,20 +1,10 @@
 //! Durable local handoff progress. Peer agreement stays in the server's existing
 //! drain/reconciliation protocol; these operations do not establish consensus.
+pub use ampc_server_utils::handoff::HandoffPhase;
 use eyre::{ensure, Result, WrapErr};
-use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::time::Duration;
 use uuid::Uuid;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-#[serde(rename_all = "snake_case")]
-pub enum HandoffPhase {
-    Requested,
-    Draining,
-    Drained,
-    Activated,
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct Handoff {
@@ -76,16 +66,7 @@ impl CpuCellHandoffs {
         .await
         .wrap_err("CPU handoff startup check timed out")??;
         let allowed = current.is_some_and(|(source, destination, phase)| {
-            if candidate {
-                destination == deployment
-                    && matches!(
-                        phase,
-                        HandoffPhase::Requested | HandoffPhase::Draining | HandoffPhase::Drained
-                    )
-            } else {
-                (source == deployment && phase == HandoffPhase::Requested)
-                    || (destination == deployment && phase == HandoffPhase::Activated)
-            }
+            phase.allows_startup(source, destination, deployment, candidate)
         });
         ensure!(allowed, "CPU deployment cannot start in this handoff phase; coordinated cold recovery is required after an interrupted handoff");
         Ok(())

@@ -80,7 +80,8 @@ pub fn get_iris_shares_parse_task(
                 };
 
             match validate_iris_share(hash, iris_message_share.clone()) {
-                Ok(_) => {}
+                Ok(true) => {}
+                Ok(false) => eyre::bail!("Failed to validate iris shares: hash mismatch"),
                 Err(e) => {
                     tracing::error!("Failed to validate iris shares: {:?}", e);
                     eyre::bail!("Failed to validate iris shares: {:?}", e);
