@@ -5,7 +5,7 @@ use crate::{
     hnsw::{
         graph::layered_graph::{migrate, Layer, NodeInit},
         vector_store::VectorStoreMut,
-        GraphMem, HnswSearcher, VectorStore,
+        GraphMem, HnswSearcher,
     },
 };
 use aes_prng::AesRng;
@@ -66,77 +66,6 @@ fn checksum_folds_content_and_neighborhood_clocks() {
         build(0, 0, 3).checksum(),
         "node version must be folded into the checksum"
     );
-}
-
-#[allow(dead_code)]
-#[derive(Default, Clone, Debug, PartialEq, Eq)]
-pub struct TestStore {
-    points: HashMap<usize, Point>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Point {
-    /// Whatever encoding of a vector.
-    data: u64,
-    /// Distinguish between queries that are pending, and those that were
-    /// ultimately accepted into the vector store.
-    is_persistent: bool,
-}
-
-fn hamming_distance(a: u64, b: u64) -> u32 {
-    (a ^ b).count_ones()
-}
-
-impl VectorStore for TestStore {
-    type QueryRef = usize; // Vector ID, pending insertion.
-    type DistanceRef = u32; // Eager distance representation as fraction.
-
-    async fn vectors_as_queries(&mut self, vectors: Vec<VectorId>) -> Result<Vec<Self::QueryRef>> {
-        Ok(vectors
-            .into_iter()
-            .map(|v| v.serial_id() as usize)
-            .collect())
-    }
-
-    async fn eval_distance(
-        &mut self,
-        query: &Self::QueryRef,
-        vector: &VectorId,
-    ) -> Result<Self::DistanceRef> {
-        // Hamming distance
-        let vector_1_idx = vector.serial_id() as usize;
-        let vector_0 = self.points[query].data;
-        let vector_1 = self.points[&vector_1_idx].data;
-        Ok(hamming_distance(vector_0, vector_1))
-    }
-
-    async fn is_match(&mut self, distance: &Self::DistanceRef) -> Result<bool> {
-        Ok(*distance == 0)
-    }
-
-    async fn less_than(
-        &mut self,
-        distance1: &Self::DistanceRef,
-        distance2: &Self::DistanceRef,
-    ) -> Result<bool> {
-        Ok(*distance1 < *distance2)
-    }
-}
-
-impl VectorStoreMut for TestStore {
-    async fn insert(&mut self, query: &Self::QueryRef) -> VectorId {
-        // The query is now accepted in the store. It keeps the same ID.
-        self.points.get_mut(query).unwrap().is_persistent = true;
-        VectorId::from_serial_id(*query as u32)
-    }
-
-    async fn insert_at(
-        &mut self,
-        _vector_ref: &VectorId,
-        _query: &Self::QueryRef,
-    ) -> Result<VectorId> {
-        unimplemented!()
-    }
 }
 
 #[test]

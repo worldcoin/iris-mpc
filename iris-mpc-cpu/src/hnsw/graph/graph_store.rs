@@ -37,7 +37,6 @@ pub struct GraphMutationRow {
 
 pub struct GraphPg<V: VectorStore> {
     pool: sqlx::PgPool,
-    schema_name: String,
     phantom: PhantomData<V>,
 }
 
@@ -57,7 +56,6 @@ impl<V: VectorStore> GraphPg<V> {
 
         Ok(Self {
             pool: postgres_client.pool.clone(),
-            schema_name: postgres_client.schema_name.clone(),
             phantom: PhantomData,
         })
     }
@@ -73,7 +71,6 @@ impl<V: VectorStore> GraphPg<V> {
     pub fn tx_wrap<'t>(&self, tx: Transaction<'t, Postgres>) -> GraphTx<'t, V> {
         GraphTx {
             tx,
-            schema_name: self.schema_name.clone(),
             phantom: PhantomData,
         }
     }
@@ -530,8 +527,6 @@ impl<V: VectorStore> GraphPg<V> {
 
 pub struct GraphTx<'a, V> {
     pub tx: Transaction<'a, Postgres>,
-    #[allow(dead_code)]
-    schema_name: String,
     phantom: PhantomData<V>,
 }
 
@@ -641,7 +636,6 @@ pub mod test_utils {
         pub fn owned(&self) -> GraphPg<V> {
             GraphPg {
                 pool: self.graph.pool.clone(),
-                schema_name: self.graph.schema_name.clone(),
                 phantom: PhantomData,
             }
         }
