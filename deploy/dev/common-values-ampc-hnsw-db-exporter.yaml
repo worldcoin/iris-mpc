@@ -4,6 +4,7 @@ replicaCount: 1
 
 environment: dev
 
+# Tuesdays at 08:00 UTC.
 schedule: "0 8 * * 2"
 suspend: true
 
