@@ -2,7 +2,8 @@ image: "ghcr.io/worldcoin/iris-mpc-database-exporter:v0.32.14@sha256:56f896e916a
 
 environment: prod
 
-schedule: "30 14 * * *"
+# Tuesday at 08:00 UTC (09:00 CET year-round).
+schedule: "0 8 * * 2"
 
 # this is needed to prevent the job from restarting if it fails
 backoffLimit: 0
