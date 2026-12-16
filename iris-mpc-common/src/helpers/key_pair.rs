@@ -41,6 +41,8 @@ pub enum SharesDecodingError {
     PrivateKeyNotFound,
     #[error("Base64 decoding error")]
     Base64DecodeError,
+    #[error("hash mismatch")]
+    HashMismatch,
     #[error("Received error message from server: [{}] {}", .status, .message)]
     ResponseContent {
         status: reqwest::StatusCode,

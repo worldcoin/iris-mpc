@@ -302,6 +302,7 @@ pub async fn get_iris_data_by_party_id(
 pub fn decrypt_iris_share(
     share: String,
     key_pairs: &SharesEncryptionKeyPairs,
+    expected_hash: &str,
 ) -> Result<IrisCodeSharesJSON, SharesDecodingError> {
     let share_bytes = STANDARD
         .decode(share.as_bytes())
@@ -314,24 +315,12 @@ pub fn decrypt_iris_share(
     )
     .map_err(SharesDecodingError::from)?;
 
-    let json_string = String::from_utf8(decrypted.plaintext)
-        .map_err(SharesDecodingError::DecodedShareParsingToUTF8Error)?;
+    if sha256_as_hex_string(&decrypted.plaintext) != expected_hash {
+        return Err(SharesDecodingError::HashMismatch);
+    }
 
-    let iris_share: IrisCodeSharesJSON =
-        serde_json::from_str(&json_string).map_err(SharesDecodingError::SerdeError)?;
-
-    Ok(iris_share)
-}
-
-pub fn validate_iris_share(
-    hash: String,
-    share: IrisCodeSharesJSON,
-) -> Result<bool, SharesDecodingError> {
-    let stringified_share = serde_json::to_string(&share)
-        .map_err(SharesDecodingError::SerdeError)?
-        .into_bytes();
-
-    Ok(hash == sha256_as_hex_string(stringified_share))
+    let json_string = String::from_utf8(decrypted.plaintext)?;
+    Ok(serde_json::from_str(&json_string)?)
 }
 
 // this was moved from iris-mpc-utils so that the server could deserialize

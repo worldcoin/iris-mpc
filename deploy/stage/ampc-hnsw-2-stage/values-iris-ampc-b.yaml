@@ -4,7 +4,7 @@ strategy:
   rollingUpdate:
     maxSurge: 1
     maxUnavailable: 0
-image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:160cf047f56d9ec15ffb9b8267bbfaf01697fb0f@sha256:6d1fdcdb330e2bee02648a832b7b2d8e6b4b9030589393cd89fc37df4c49711d"
+image: "ghcr.io/worldcoin/iris-mpc-linear-scan-amd64:c504b7b3396593748c0d7b92be2aaba6e47d2f62@sha256:e85f2eef94f73a64824c4e4c5e08256290b5474dd9539bab621546fd1c7457fb"
 nodeSelector:
   karpenter.sh/nodepool: cpu-linear-scan-reserved
   karpenter.sh/capacity-type: reserved
@@ -17,11 +17,11 @@ env:
   SMPC__AWS__REGION: "eu-central-1"
   SMPC__SHARES_BUCKET_NAME: "wf-ampc-stage-sns-requests"
   SMPC__SHARES_BUCKET_REGION: "eu-central-1"
-  SMPC__CPU_CELL__DEPLOYMENT_ID: "35bbf0cb-7bd7-4af0-9bc5-f6e414202591"
+  SMPC__CPU_CELL__DEPLOYMENT_ID: "00e70189-fc41-4d47-940d-aad8050d7685"
   SMPC__CPU_CELL__PEERS__SLOT: "a"
   SMPC__CPU_CELL__PEERS__A: '["http://pod-a.0.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-a.1.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-a.2.stage.hnsw.worldcoin.dev:3090/handoff-status"]'
   SMPC__CPU_CELL__PEERS__B: '["http://pod-b.0.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-b.1.stage.hnsw.worldcoin.dev:3090/handoff-status","http://pod-b.2.stage.hnsw.worldcoin.dev:3090/handoff-status"]'
-  SMPC__CPU_CELL__HANDOFF__SOURCE_DEPLOYMENT_ID: "5d655fd5-a7c8-4aab-bacd-5037c73c4096"
+  SMPC__CPU_CELL__HANDOFF__SOURCE_DEPLOYMENT_ID: "ea8cc67f-e02c-4545-9ea9-48d234cd248d"
   SMPC__CPU_CELL__HANDOFF__SOURCE_STATUS_URLS: '["http://pod-b.0.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-b.1.stage.hnsw.worldcoin.dev:3000/handoff-status","http://pod-b.2.stage.hnsw.worldcoin.dev:3000/handoff-status"]'
   SMPC__SERVICE__SERVICE_NAME: "cpu-cell-a-2"
   SMPC__SERVICE__METRICS__PREFIX: "cpu-cell-a-2"
