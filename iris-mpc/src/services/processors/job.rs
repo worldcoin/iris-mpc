@@ -521,7 +521,6 @@ pub async fn process_job_result(
 
         commit_job_result(
             graph_tx.tx,
-            store,
             batch_timings.batch_id,
             config
                 .db_backed_ingest
@@ -688,21 +687,21 @@ pub async fn process_job_result(
 
 async fn commit_job_result(
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
-    store: &Store,
     batch_id: u64,
     sequences: Option<&[String]>,
 ) -> Result<()> {
     if let Some(sequences) = sequences {
-        let marked = store
-            .mark_ingested_requests_persisted_tx(&mut tx, sequences)
-            .await?;
-        if marked != sequences.len() as u64 {
-            metrics::counter!("db_ingest_persist_mark_mismatch").increment(1);
-            bail!(
-                "db-backed ingest: batch {batch_id} marked {marked} of {} claimed requests persisted",
-                sequences.len()
-            );
-        }
+        use ampc_server_utils::ingestion::{
+            mark_ingested_requests_persisted_exact_tx, IngestionCompletionMismatch,
+        };
+        mark_ingested_requests_persisted_exact_tx(&mut tx, sequences)
+            .await
+            .inspect_err(|err| {
+                if err.is::<IngestionCompletionMismatch>() {
+                    metrics::counter!("db_ingest_persist_mark_mismatch").increment(1);
+                }
+            })
+            .wrap_err_with(|| format!("db-backed ingest: batch {batch_id}"))?;
     }
 
     let step_start = Instant::now();
@@ -754,14 +753,14 @@ mod tests {
         };
         let mut tx = store.tx().await?;
         store.insert_irises(&mut tx, &[iris]).await?;
-        let err = super::commit_job_result(tx, &store, 7, Some(&sequences))
+        let err = super::commit_job_result(tx, 7, Some(&sequences))
             .await
             .unwrap_err();
         assert!(err.to_string().contains("batch 7"));
         assert_eq!(store.count_irises().await?, 0);
         assert_eq!(store.completed_ingested_sequence_number().await?, None);
 
-        super::commit_job_result(store.tx().await?, &store, 7, Some(&sequences[..1])).await?;
+        super::commit_job_result(store.tx().await?, 7, Some(&sequences[..1])).await?;
         assert_eq!(
             store.completed_ingested_sequence_number().await?.as_ref(),
             Some(&sequences[0])
