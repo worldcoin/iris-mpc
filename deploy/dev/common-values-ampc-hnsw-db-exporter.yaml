@@ -4,7 +4,7 @@ replicaCount: 1
 
 environment: dev
 
-schedule: "0 10 * * *"
+schedule: "0 8 * * 2"
 suspend: true
 
 # this is needed to prevent the job from restarting if it fails
