@@ -1,6 +1,12 @@
 name: Build and push image for iris-mpc-linear-scan
 
 on:
+  workflow_dispatch:
+    inputs:
+      image_commit:
+        description: Full commit SHA of an existing AMD64 build in GHCR
+        required: true
+        type: string
   push:
     branches:
       - main
@@ -11,7 +17,7 @@ on:
       - published
 
 concurrency:
-  group: '${{ github.workflow }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.ref }}'
+  group: '${{ github.workflow }} ${{ github.event_name }} @ ${{ github.event.pull_request.head.label || github.head_ref || github.ref }}'
   cancel-in-progress: true
 
 env:
@@ -22,6 +28,7 @@ env:
 
 jobs:
   docker:
+    if: github.event_name != 'workflow_dispatch'
     name: Build and push arm64 image
     timeout-minutes: 40
     runs-on:
@@ -38,9 +45,9 @@ jobs:
       - name: Install Docker
         run: |
           curl -fsSL https://get.docker.com | sh
-          sudo usermod -aG docker $USER
+          sudo usermod -aG docker "$USER"
           sudo apt-get install acl
-          sudo setfacl --modify user:$USER:rw /var/run/docker.sock
+          sudo setfacl --modify "user:$USER:rw" /var/run/docker.sock
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
@@ -81,6 +88,7 @@ jobs:
           file: Dockerfile.arm64.linear-scan
 
   docker-amd64:
+    if: github.event_name != 'workflow_dispatch'
     name: Build and push amd64 image
     timeout-minutes: 40
     runs-on:
@@ -131,3 +139,70 @@ jobs:
           cache-from: type=gha,scope=linear-scan-amd64
           cache-to: type=gha,mode=max,scope=linear-scan-amd64
           file: Dockerfile.amd64.linear-scan
+
+  publish-eusc:
+    needs: docker-amd64
+    if: >-
+      !cancelled() && github.repository == 'worldcoin/iris-mpc' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || needs.docker-amd64.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      packages: read
+      id-token: write
+    env:
+      TAG: ${{ inputs.image_commit || github.sha }}
+      SOURCE: ghcr.io/worldcoin/iris-mpc-linear-scan-amd64
+      AUTH: ${{ github.workspace }}/.oras-eusc.json
+    steps:
+      - uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63
+        with:
+          version: '1.3.6'
+      - name: Authenticate to GHCR
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ "$TAG" =~ ^[0-9a-f]{40}$ ]] || { echo "Expected a full commit SHA" >&2; exit 1; }
+          printf '%s' "$TOKEN" | oras login --registry-config "$AUTH" --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+
+      - name: Authenticate to EUSC
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5
+        with:
+          role-to-assume: arn:aws-eusc:iam::396462617503:role/oidc/publish-iris-mpc-1-dev-image
+          aws-region: eusc-de-east-1
+          allowed-account-ids: '396462617503'
+          role-duration-seconds: 900
+
+      - name: Mirror by digest and verify the EUSC tag
+        shell: bash
+        env:
+          ECR_HOST: 396462617503.dkr.ecr.eusc-de-east-1.amazonaws.eu
+          TARGET: iris-mpc-1-dev-iris-mpc-linear-scan
+        run: |
+          set -euo pipefail
+          aws ecr get-login-password --region eusc-de-east-1 --cli-connect-timeout 10 --cli-read-timeout 30 |
+            oras login --registry-config "$AUTH" --username AWS --password-stdin "$ECR_HOST"
+          destination="$ECR_HOST/$TARGET"
+          digest="$(oras resolve --registry-config "$AUTH" "$SOURCE:$TAG")"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || exit 1
+          if ! existing="$(aws ecr describe-images --repository-name "$TARGET" --image-ids "imageTag=$TAG" \
+            --cli-connect-timeout 10 --cli-read-timeout 30 --query 'imageDetails[0].imageDigest' --output text 2>&1)"; then
+            if [[ "$existing" != *"(ImageNotFoundException)"* ]]; then
+              echo "$existing" >&2
+              exit 1
+            fi
+            oras cp --from-registry-config "$AUTH" --to-registry-config "$AUTH" "$SOURCE@$digest" "$destination:$TAG"
+          elif [[ "$existing" != "$digest" ]]; then
+            echo "Refusing to overwrite $destination:$TAG with a different digest" >&2
+            exit 1
+          fi
+          published="$(oras resolve --registry-config "$AUTH" "$destination:$TAG")"
+          [[ "$published" == "$digest" ]] || { echo "Digest mismatch for $destination:$TAG" >&2; exit 1; }
+          echo "Verified $destination:$TAG@$digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove registry credentials
+        if: always()
+        run: rm -f -- "$AUTH"
