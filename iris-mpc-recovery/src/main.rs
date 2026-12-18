@@ -98,7 +98,7 @@ async fn inspect(party: u8, schema: &str, run_id: String) -> Result<Report> {
         "SELECT value #>> '{}' FROM persistent_state WHERE domain='db_ingest' AND key='completed_sequence_number' AND jsonb_typeof(value)='string'")
         .fetch_one(&mut *tx).await?;
     let pending =
-        sqlx::query_scalar("SELECT count(*) FROM ingested_requests WHERE persisted_at IS NULL")
+        sqlx::query_scalar("SELECT count(*) FROM ingested_requests WHERE persisted_at IS NULL AND is_valid IS NOT FALSE")
             .fetch_one(&mut *tx)
             .await?;
     let gallery = summarize(
