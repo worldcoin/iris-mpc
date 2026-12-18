@@ -1,3 +1,5 @@
+replicaCount: 0
+
 env:
   SMPC__CPU_CELL__PEERS__SLOT: "b"
   SMPC__SERVICE__SERVICE_NAME: "cpu-cell-b-1"
