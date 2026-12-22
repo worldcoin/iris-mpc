@@ -303,9 +303,6 @@ async fn load_iris_db_internal(
         );
     }
 
-    tracing::info!("Preprocessing db");
-    actor.preprocess_db();
-
     tracing::info!(
         "Loaded {} records from db into memory in {:?} [DB sizes: {:?}]",
         record_counter,

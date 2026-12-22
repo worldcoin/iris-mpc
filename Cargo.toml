@@ -32,7 +32,6 @@ async-stream = "0.3"
 aws-config = { version = "1.10.1", features = ["behavior-version-latest"] }
 # default-features = false drops the legacy "rustls" feature, which pulls in hyper 0.14 / h2 0.3
 aws-sdk-kms = { version = "1.115.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
-aws-sdk-rds = { version = "1.144.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-sns = { version = "1.108.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-sqs = { version = "1.106.0", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-sdk-s3 = { version = "1.144.0", default-features = false, features = ["http-1x", "default-https-client", "rt-tokio"] }
