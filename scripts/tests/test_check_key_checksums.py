@@ -447,5 +447,67 @@ class CheckKeyChecksumsTests(unittest.TestCase):
                 download.assert_not_called()
 
 
+class QuantumBoxRegistryTests(unittest.TestCase):
+    @staticmethod
+    def qb_parties(offset=0, urls="https://example.org/quantum-box.pub"):
+        parties = []
+        for party_id, slug in enumerate(PARTY_SLUGS):
+            raw = bytes([offset + party_id + 1]) * 1216
+            key_b64 = base64.b64encode(raw)
+            parties.append({
+                "slu": slug,
+                "pub": urls,
+                "chk": f"sha256:{hashlib.sha256(key_b64).hexdigest()}",
+                "key_b64": key_b64.decode("ascii"),
+            })
+        return parties
+
+    def registry(self, offset=0, urls="https://example.org/quantum-box.pub"):
+        registry = CheckKeyChecksumsTests().registry()
+        registry["iris"]["quantum_box"] = {
+            "parties": self.qb_parties(offset=offset, urls=urls),
+        }
+        return registry
+
+    def test_valid_quantum_box_entries_preserve_legacy_entries(self):
+        registry = self.registry()
+        locations = validator.parse_registry(registry)
+        self.assertEqual(len(locations), 6)
+
+        responses = [io.BytesIO(KEY) for _ in range(3)] + [
+            io.BytesIO(party["key_b64"].encode("ascii"))
+            for party in registry["iris"]["quantum_box"]["parties"]
+        ]
+        with patch.object(validator, "urlopen", side_effect=responses) as download:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                result = validator.verify_registry(registry)
+        self.assertEqual(result, 0)
+        self.assertEqual(download.call_count, 6)
+
+    def test_rejects_invalid_quantum_box_entries_before_download(self):
+        for failure, mutate in (
+            ("exactly three", lambda section: section["parties"].pop()),
+            ("each exactly once", lambda section: section["parties"].__setitem__(1, dict(section["parties"][0]))),
+            ("Checksum mismatch", lambda section: section["parties"][0].update(chk="sha256:" + "0" * 64)),
+            ("key_b64", lambda section: section["parties"][0].update(key_b64=section["parties"][0]["key_b64"].rstrip("="))),
+            ("exactly 1216 bytes", lambda section: section["parties"][0].update(
+                key_b64=KEY.decode("ascii"),
+                chk=f"sha256:{hashlib.sha256(KEY).hexdigest()}",
+            )),
+            ("must contain only parties", lambda section: section.update(unexpected="field")),
+            ("must be a URL", lambda section: section["parties"][0].update(pub=[])),
+            ("must not reuse a public key", lambda section: section["parties"][1].update(
+                key_b64=section["parties"][0]["key_b64"],
+                chk=section["parties"][0]["chk"],
+            )),
+        ):
+            with self.subTest(failure=failure), patch.object(validator, "urlopen") as download:
+                registry = self.registry()
+                mutate(registry["iris"]["quantum_box"])
+                with self.assertRaisesRegex(ValueError, failure):
+                    validator.verify_registry(registry)
+                download.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
