@@ -1,3 +1,4 @@
+pub mod recovery;
 #[allow(dead_code)]
 pub mod wal_102;
 pub mod wal_104;

@@ -89,6 +89,33 @@ impl SyncResult {
         Ok(())
     }
 
+    /// A peer can finish a prepared operation but cannot reconstruct an absent
+    /// journal entry. Check every snapshot before any party starts roll-forward.
+    pub fn check_committed_history(&self) -> Result<()> {
+        use std::collections::BTreeSet;
+        let lookback = self.my_state.common_config.get_max_modifications_lookback();
+        let committed: BTreeSet<_> = self
+            .all_states
+            .iter()
+            .flat_map(|state| &state.modifications)
+            .filter(|m| m.status == MOD_STATUS_COMPLETED)
+            .map(|m| m.id)
+            .collect();
+        for state in &self.all_states {
+            let present: BTreeSet<_> = state.modifications.iter().map(|m| m.id).collect();
+            // A full snapshot can legitimately omit records before its oldest ID.
+            let oldest = if present.len() == lookback {
+                present.first().copied().unwrap_or(i64::MIN)
+            } else {
+                i64::MIN
+            };
+            if let Some(id) = committed.range(oldest..).find(|id| !present.contains(*id)) {
+                eyre::bail!("missing committed modification {id} in startup history");
+            }
+        }
+        Ok(())
+    }
+
     /// Highest persisted ingested-request sequence number across ALL parties
     /// (db_backed_ingest only). Any row at or below this frontier belongs to a
     /// batch that completed somewhere in the fleet — peers will never co-form
@@ -225,6 +252,42 @@ mod tests {
             result.max_persisted_sequence_number().as_deref(),
             Some("0000000000000000000000000000000000000012")
         );
+    }
+
+    #[test]
+    fn committed_history_requires_local_records_within_each_window() {
+        let completed = |id| {
+            create_modification(
+                id,
+                Some(id),
+                REAUTH_MESSAGE_TYPE,
+                None,
+                ModificationStatus::Completed,
+                true,
+            )
+        };
+        let full = create_sync_state_with_lookback(vec![completed(1), completed(2)], 2);
+        let check = |mods| {
+            let peer = create_sync_state_with_lookback(mods, 2);
+            SyncResult::new(full.clone(), vec![full.clone(), full.clone(), peer])
+                .check_committed_history()
+        };
+        assert!(check(vec![]).is_err());
+        assert!(check(vec![completed(1)]).is_err());
+        assert!(check(vec![completed(2)]).is_err());
+        let prepared = |id| {
+            create_modification(
+                id,
+                Some(id),
+                REAUTH_MESSAGE_TYPE,
+                None,
+                ModificationStatus::InProgress,
+                false,
+            )
+        };
+        assert!(check(vec![completed(1), prepared(3)]).is_err());
+        assert!(check(vec![completed(1), prepared(2)]).is_ok());
+        assert!(check(vec![completed(2), prepared(3)]).is_ok());
     }
 
     // Create a SyncState with a given vector of modifications.

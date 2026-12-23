@@ -166,3 +166,10 @@ fn test_wal_110() -> eyre::Result<()> {
 fn test_wal_111() -> eyre::Result<()> {
     run_test!(111, 1, Wal111::new())
 }
+
+#[test]
+#[serial]
+#[ignore = "requires external setup"]
+fn divergent_gallery_preserves_ingestion_checkpoint() -> eyre::Result<()> {
+    run_test!(112, 1, workflows::recovery::DivergentGallery::default())
+}
