@@ -1,2 +1,3 @@
+# Keep both owners on each line. GitHub uses the last matching pattern.
 /deploy/prod/ @philsippl @worldcoin/world-id-issuers
 /.github/ @philsippl @worldcoin/world-id-issuers
