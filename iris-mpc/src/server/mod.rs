@@ -344,16 +344,9 @@ async fn prepare_server(
     sync_result.check_common_config()?;
 
     if promotion.is_none() {
-        // Full-fleet restarts rebuild every SyncState snapshot after its party's
-        // last commit. Solo restarts would require live DB frontier reads instead.
-        let fleet_frontier = if config.db_backed_ingest {
-            sync_result.max_persisted_sequence_number()
-        } else {
-            None
-        };
-
-        // Handle modifications sync
+        // A prepared record can be rolled forward. A missing record cannot.
         if config.enable_modifications_sync {
+            sync_result.check_committed_history()?;
             let mut tx = sync_modifications(
                 &config,
                 &iris_store,
@@ -368,73 +361,8 @@ async fn prepare_server(
             if search_mode == HawkSearchMode::Hnsw {
                 sync_graph_mutations(&sync_result, &graph_store, &mut tx).await?;
             }
-            let marked = if let Some(frontier) = &fleet_frontier {
-                iris_store
-                    .mark_ingested_requests_persisted_up_to_tx(&mut tx, frontier)
-                    .await
-                    .wrap_err("failed to skip-ahead ingested rows to fleet frontier")?
-            } else {
-                0
-            };
             tx.commit().await?;
-            if marked > 0 {
-                tracing::warn!(
-                    frontier = ?fleet_frontier,
-                    "Skip-ahead: marked {} ingested row(s) persisted with recovered modification effects",
-                    marked
-                );
-                metrics::counter!("db_ingest_frontier_skip_ahead").increment(marked);
-            }
         }
-
-        if config.enable_modifications_replay {
-            // replay last `max_modification_lookback` modifications to SNS
-            if let Err(e) = send_last_modifications_to_sns(
-                &iris_store,
-                &aws_clients.sns_client,
-                &config,
-                config.max_modifications_lookback,
-            )
-            .await
-            {
-                tracing::error!("Failed to replay last modifications: {:?}", e);
-                if let Some(drain) = &drain {
-                    drain.block("startup SNS replay failed earlier in this process");
-                }
-            }
-        }
-
-        if config.db_backed_ingest {
-            // Recovery committed the fleet frontier and its effects together.
-            // Release remaining unpersisted claims (all above the fleet
-            // frontier = no party persisted them = the symmetric-crash case).
-            // Deterministic re-formation picks them up identically everywhere.
-            let released = iris_store
-                .reset_unpersisted_ingested_claims()
-                .await
-                .wrap_err("failed to reset unpersisted ingested claims on startup")?;
-            if released > 0 {
-                tracing::warn!(
-                "Released {} unpersisted ingested request claim(s) from a crashed/restarted batch; they will be re-formed",
-                released
-            );
-                metrics::counter!("db_ingest_claims_released").increment(released);
-            } else {
-                tracing::info!("No unpersisted ingested request claims to release on startup");
-            }
-
-            // Skip the startup queue trim: with DB-backed ingest, queues are
-            // transient buffers with party-dependent ingest offsets, so cross-party
-            // queue-position comparison is meaningless (an already-drained queue
-            // reports None and max_sns_sequence_num panics on mixed states) and the
-            // trim could delete messages a lagging party has not yet ingested.
-            // Dedup of redeliveries is handled by the ingest's PK ON CONFLICT;
-            // already-processed rows are excluded by persisted_at.
-            tracing::info!("db-backed ingest enabled; skipping startup SQS queue sync/trim");
-        } else {
-            sync_sqs_queues(&config, &sync_result, &aws_clients).await?;
-        }
-
         if shutdown_handler.is_shutting_down() {
             tracing::warn!("Shutting down has been triggered");
             return Ok(None);
@@ -524,6 +452,81 @@ async fn prepare_server(
     }
     // Session/network initialization must finish before activation or readiness.
     let hawk_handle = HawkHandle::new(hawk_actor).await?;
+    // Workers must load the committed iris and graph changes before comparing
+    // state. Until that succeeds, leave the queue, claims and peer frontier alone.
+    // On retry, completed modifications are not applied twice and the fleet
+    // frontier is recomputed from the parties' durable completion records.
+    if promotion.is_none() {
+        if shutdown_handler.is_shutting_down() {
+            return Ok(None);
+        }
+        if config.db_backed_ingest {
+            let fleet_frontier = sync_result.max_persisted_sequence_number();
+            let marked = if let Some(frontier) = &fleet_frontier {
+                iris_store
+                    .mark_ingested_requests_persisted_up_to(frontier)
+                    .await
+                    .wrap_err("failed to skip-ahead ingested rows to fleet frontier")?
+            } else {
+                0
+            };
+            if marked > 0 {
+                tracing::warn!(
+                    frontier = ?fleet_frontier,
+                    "Skip-ahead: marked {} ingested row(s) persisted with recovered modification effects",
+                    marked
+                );
+                metrics::counter!("db_ingest_frontier_skip_ahead").increment(marked);
+            }
+        }
+
+        if config.enable_modifications_replay {
+            // replay last `max_modification_lookback` modifications to SNS
+            if let Err(e) = send_last_modifications_to_sns(
+                &iris_store,
+                &aws_clients.sns_client,
+                &config,
+                config.max_modifications_lookback,
+            )
+            .await
+            {
+                tracing::error!("Failed to replay last modifications: {:?}", e);
+                if let Some(drain) = &drain {
+                    drain.block("startup SNS replay failed earlier in this process");
+                }
+            }
+        }
+
+        if config.db_backed_ingest {
+            // Release remaining unpersisted claims (all above the fleet
+            // frontier = no party persisted them = the symmetric-crash case).
+            // Deterministic re-formation picks them up identically everywhere.
+            let released = iris_store
+                .reset_unpersisted_ingested_claims()
+                .await
+                .wrap_err("failed to reset unpersisted ingested claims on startup")?;
+            if released > 0 {
+                tracing::warn!(
+                "Released {} unpersisted ingested request claim(s) from a crashed/restarted batch; they will be re-formed",
+                released
+            );
+                metrics::counter!("db_ingest_claims_released").increment(released);
+            } else {
+                tracing::info!("No unpersisted ingested request claims to release on startup");
+            }
+
+            // Skip the startup queue trim: with DB-backed ingest, queues are
+            // transient buffers with party-dependent ingest offsets, so cross-party
+            // queue-position comparison is meaningless (an already-drained queue
+            // reports None and max_sns_sequence_num panics on mixed states) and the
+            // trim could delete messages a lagging party has not yet ingested.
+            // Dedup of redeliveries is handled by the ingest's PK ON CONFLICT;
+            // already-processed rows are excluded by persisted_at.
+            tracing::info!("db-backed ingest enabled; skipping startup SQS queue sync/trim");
+        } else {
+            sync_sqs_queues(&config, &sync_result, &aws_clients).await?;
+        }
+    }
     let activation_cohort = if let (Some(promotion), Some(handoff), Some(coordinator)) =
         (&promotion, &handoff, &handoff_coordinator)
     {
